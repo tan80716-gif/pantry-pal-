@@ -16,3 +16,6 @@ python3 recommendation_server.py
 ```
 
 Open http://127.0.0.1:8000
+
+## Latest update (2026-11-29)
+See `CHANGES_EN.md` (English) or `改動清單_CHANGES.md` (Chinese) for the full change list.

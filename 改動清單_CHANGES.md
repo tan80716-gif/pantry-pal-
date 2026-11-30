@@ -1,0 +1,67 @@
+# Pantry Pal 後端改動清單（給 Jay 檢查）
+日期：2026-11-29　修改者：Charlene（UI/UX）
+
+## 這個資料夾裡有什麼
+| 檔案 | 說明 |
+|---|---|
+| `recommendation_server.py` | 改好的完整後端 |
+| `recommendation_server.diff` | 跟原本 GitHub 版本（`recommendation_server_BEFORE_RANDOM.py`）的逐行比對 |
+| `app.js`、`index.html` | 改好的完整前端檔案 |
+| `app.js.diff`、`index.html.diff` | 前端改動的比對（參考用，跟原始版本比） |
+| `images/` | 14 張 course 插畫（main.jpg、dessert.jpg…、unclassified.jpg），要放在專案根目錄、跟 index.html 同一層 |
+
+## 沒有動到的東西
+- **模型完全沒動**：.npz、訓練程式、Q / P / bias、分數公式、ridge 擬合使用者向量的方式都一樣。
+- 所有新功能都是「伺服器啟動時在 self.catalog 加欄位」＋「推薦時多一道篩選」，**不需要重新訓練**。
+- 原本的 API 欄位都還在，只是多了新欄位。
+
+## 改動內容（照做的順序）
+
+### 1. 第一頁：固定 5 道 + 候補 23 道
+- 新增 `FIXED_MENU_IDS`（5 道，course 和 cuisine 都不同）與 `BACKUP_MENU_IDS`（23 道熱門菜）。
+- `self.menu` 原本是「10–60 分鐘、評分數前 5 名」，改成這 28 道（多一欄 `fixed`）。不在已訓練 catalog 裡的 id 會印警告並跳過。
+- `GET /api/menu` 每道菜多回傳 `fixed: true/false`。前端顯示固定 5 道，按「Show another dish」從候補隨機換。
+- `recommend()` 的 `allowed` 仍然是 `self.menu.i`，所以 28 道都能被評分；評分數量限制維持 1–5。
+- 新增 `pretty_name()`：只在回傳給網頁時把菜名轉成首字大寫、修正 "denny s" → "Denny's"（catalog 原始資料不變）。
+
+### 2. Cuisine / Course
+- `self.catalog` 新增 `courses`、`cuisines`（list，來源 pantry_pal_recipe_course_cuisine.csv，去掉 unclassified / general）。
+- `serialize()` 多回傳 `courses`、`cuisines`。
+- `recommend()` 接受 `cuisines`、`courses`（list of str），有值就只留下有交集的菜。
+- 新增 `GET /api/filters`：回傳 cuisine（≥ 50 道）、course、occasion 選項與道數。
+
+### 3. Course 圖片
+- 新增 `GET /images/<檔名>`：只允許 `images/` 資料夾裡、像 `main.jpg` 這種單純檔名（regex 檢查，不能有資料夾或 `..`）。
+
+### 4. What's this meal for?（8 個選項，篩選用）
+- `self.catalog` 新增 `nutrition_values`、`n_steps`、`n_ingredients`、`categories`（食材類別 set，`poultry|beef|pork` 會拆開）、`occasions`（啟動時算好每道菜符合哪些選項）。
+- 新增 `OCCASIONS`：quick、meat、vegetarian、vegan、nutritious、special、dessert、holiday（規則見程式碼與 CLAUDE.md）。
+- `recommend()` 接受 `occasion`（字串），不認識的值回 400。
+- 跟組員 Word 檔不同的地方：
+  - Vegan 也排除 eggs。
+  - Vegetarian / Vegan 另外用 `MEAT_WORDS` 檢查食材文字（例如 chicken broth、fish sauce、gelatin，分類檔沒把它們歸成肉）。
+  - Holiday 不用 turkey，另加 new year、lunar、diwali、moon cake、mid autumn、holiday 等字。
+  - Carbs & cheese 刪除（超過一半的菜都符合，沒有篩選效果）。
+  - 加分排序（11/29 加）：`OCCASION_BOOSTS`。選 vegetarian / vegan / nutritious / special 時，菜裡每有一個「加分類別」，排序分數 +0.05，最多算 3 個（最多 +0.15）。只影響排序，不會刪菜；回傳的 predicted_rating 仍是模型原始分數。結果多回傳 `boost_categories`，前端顯示成「Has vegetables」之類的標籤。
+
+### 5. 食材兩層下拉
+- 新增 `self.ingredient_categories` 與 `GET /api/ingredient-categories`：38 個類別（不含 water_ice、non_food_item、unclassified），每類最多 150 個食材，依使用道數排序。
+
+## 新 API 一覽
+| 方法 | 路徑 | 新增 / 修改 |
+|---|---|---|
+| GET | /api/menu | 修改：28 道、多 `fixed`、`courses`、`cuisines` |
+| GET | /api/filters | 新增 |
+| GET | /api/ingredient-categories | 新增 |
+| GET | /images/<file> | 新增 |
+| POST | /api/recommend | 修改：可多帶 `cuisines`、`courses`、`occasion`；回傳的菜多 `courses`、`cuisines` |
+
+## 我測過的
+- 伺服器能正常啟動，/api/menu 回傳 28 道（5 道 fixed）。
+- 篩選組合測試，例如 asian + main + vegetarian + 45 分鐘 → 688 道；不認識的 occasion → 400 錯誤。
+- Vegetarian 結果抽查：沒有 chicken / beef broth / bacon / gelatin / fish sauce。
+
+## 怎麼跑
+1. 先備份你原本的檔案。
+2. 把 `recommendation_server.py`、`app.js`、`index.html` 和 `images/` 資料夾複製到專案根目錄（`dataset` 連結和 `model/` 不用動）。
+3. 執行 `python3 recommendation_server.py`，打開 http://127.0.0.1:8000。

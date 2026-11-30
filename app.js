@@ -7,6 +7,9 @@ try {
   if (saved && saved.ratings && saved.feedback) state = saved;
 } catch (_) {}
 let menu = [], current = [], requestNumber = 0;
+// allRecipes: all 25 from /api/menu. menu: the 5 on screen. shownIds: every dish shown so far (no repeats).
+let allRecipes = [], shownIds = new Set();
+let shown = {requiredNames: [], excludedNames: [], hasPantry: false};
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {} };
 
 async function api(path, options) {
@@ -67,6 +70,7 @@ class IngredientPicker {
       if (!button) return;
       this.selected.delete(Number(button.dataset.remove));
       this.renderChips();
+      markPending();
     };
     document.addEventListener('click', event => {
       if (!this.root.contains(event.target)) { clearTimeout(this.timer); this.sequence++; this.close(); }
@@ -110,16 +114,18 @@ class IngredientPicker {
       this.close(); this.status.textContent = 'Ingredient search unavailable. Please try again.';
     }
   }
-  add(item) {
+  add(item, focusSearch = true) {
     if (!item) return;
     this.sequence++; this.selected.set(item.id, item.name);
     this.input.value = ''; this.close(); this.renderChips();
-    this.input.focus();
+    if (focusSearch) this.input.focus();
+    markPending();
   }
   renderChips() {
     this.chips.innerHTML = [...this.selected].map(([id, name]) =>
       `<button type="button" class="ingredient-chip" data-remove="${id}" aria-label="Remove ${escapeHTML(name)} from ${this.label}">${escapeHTML(name)} <span aria-hidden="true">×</span></button>`).join('');
     this.status.textContent = `${this.selected.size} selected`;
+    if (this.onChange) this.onChange();
   }
 }
 
@@ -129,15 +135,45 @@ const ingredientPickers = {
   excluded: new IngredientPicker('excludedPicker', 'Excluded ingredients'),
 };
 
+// 'north_american' -> 'North American', 'soup_stew' -> 'Soup & Stew', 'southern_us' -> 'Southern US'
+function labelize(value) {
+  if (value === 'soup_stew') return 'Soup & Stew';
+  return String(value).split('_').map(word => word === 'us' ? 'US' : word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+function courseImage(recipe) {
+  return recipe.courses && recipe.courses.length ? `images/${recipe.courses[0]}.jpg` : 'images/unclassified.jpg';
+}
+// Image failed -> try unclassified.jpg once; if that fails too, remove the image (the wheat background stays).
+function imgFallback(img) {
+  if (img.dataset.fallback) { img.remove(); return; }
+  img.dataset.fallback = '1';
+  img.src = 'images/unclassified.jpg';
+}
+function courseImgHTML(recipe, className) {
+  const alt = recipe.courses && recipe.courses.length ? `${labelize(recipe.courses[0])} dish illustration` : 'Dish illustration';
+  return `<img class="${className}" src="${escapeHTML(courseImage(recipe))}" alt="${escapeHTML(alt)}" onerror="imgFallback(this)">`;
+}
+
 function renderTaste() {
-  $('tasteGrid').innerHTML = menu.map(recipe => `<article class="taste">
-    <div class="emoji" aria-hidden="true">🍽️</div><h3>${escapeHTML(recipe.name)}</h3>
+  const canSwap = allRecipes.some(recipe => !shownIds.has(recipe.i));
+  $('tasteGrid').innerHTML = menu.map((recipe, position) => `<article class="taste">
+    ${courseImgHTML(recipe, 'taste-img')}<h3>${escapeHTML(recipe.name)}</h3>
     <p class="muted">${recipe.minutes} min · ${recipe.n_ratings.toLocaleString()} training ratings</p>
     <small>${recipe.ingredients.map(escapeHTML).join(', ')}</small>
     <div class="stars" role="group" aria-label="Rate ${escapeHTML(recipe.name)}">
     ${[1,2,3,4,5].map(n => `<button class="star ${n <= (state.ratings[recipe.i] || 0) ? 'on' : ''}" data-taste="${recipe.i}" data-rating="${n}" aria-label="${n} out of 5" aria-pressed="${state.ratings[recipe.i] === n}">★</button>`).join('')}
-    </div><button class="skip" data-skip="${recipe.i}">Haven’t tried / clear rating</button></article>`).join('');
+    </div>
+    <button type="button" class="swap" data-swap="${position}" ${canSwap ? '' : 'disabled'}>${canSwap ? 'Show another dish' : 'No more dishes'}</button></article>`).join('');
   $('ratingCount').textContent = `${Object.keys(state.ratings).length} of ${menu.length} recipes rated`;
+}
+
+function swapDish(position) {
+  const choices = allRecipes.filter(recipe => !shownIds.has(recipe.i));
+  if (!choices.length) return;
+  const next = choices[Math.floor(Math.random() * choices.length)];
+  delete state.ratings[menu[position].i];
+  menu[position] = next;
+  shownIds.add(next.i);
 }
 
 $('tasteGrid').onclick = event => {
@@ -145,6 +181,7 @@ $('tasteGrid').onclick = event => {
   if (!button) return;
   if (button.dataset.taste) state.ratings[button.dataset.taste] = Number(button.dataset.rating);
   if (button.dataset.skip) delete state.ratings[button.dataset.skip];
+  if (button.dataset.swap) swapDish(Number(button.dataset.swap));
   save(); renderTaste();
 };
 
@@ -161,11 +198,24 @@ $('continue').onclick = () => {
 $('edit').onclick = () => {
   requestNumber++;
   $('onboarding').classList.remove('hidden'); $('kitchen').classList.add('hidden');
-  $('step1').classList.add('active'); $('step2').classList.remove('active');
+  $('step1').classList.add('active'); $('step2').classList.remove('active'); $('step3').classList.remove('active');
 };
-$('time').oninput = () => { $('timeLabel').textContent = $('time').value; };
+$('time').oninput = () => { $('timeLabel').textContent = $('time').value; markPending(); };
+$('calories').oninput = markPending;
+$('complete').onchange = markPending;
+$('cuisineSelect').onchange = markPending;
+$('courseSelect').onchange = markPending;
+function markPending() {
+  $('recommend').classList.add('pending');
+  $('pendingNote').classList.remove('hidden');
+}
 
-async function recommend() {
+const icon = shape => `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
+const ICON_NO = icon('<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>');
+const ICON_CLOCK = icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>');
+
+async function recommend(fromButton = false) {
   const number = ++requestNumber;
   $('recommend').disabled = true;
   $('resultCount').textContent = 'Finding recipes with your trained model…';
@@ -173,34 +223,130 @@ async function recommend() {
   current = [];
   try {
     const calories = $('calories').value.trim();
+    const requiredNames = [...ingredientPickers.required.selected.values()];
+    const excludedNames = [...ingredientPickers.excluded.selected.values()];
+    const cuisine = $('cuisineSelect').value, course = $('courseSelect').value;
+    const pickTags = ['Your taste',
+      ...ingredientPickers.required.selected.values(),
+      ...[...ingredientPickers.excluded.selected.values()].map(name => `No ${name}`),
+      ...(cuisine ? [$('cuisineSelect').selectedOptions[0].textContent] : []),
+      ...(course ? [$('courseSelect').selectedOptions[0].textContent] : []),
+      ...occasionOptions.filter(item => item.value === selectedOccasion).map(item => item.label),
+      `Under ${$('time').value} min`,
+      ...(calories ? [`Under ${calories} kcal`] : [])];
     const result = await api('/api/recommend', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ratings: state.ratings, max_minutes: Number($('time').value),
         max_calories: calories ? Number(calories) : null,
         pantry_ids: ingredientPickers.pantry.ids(),
         required_ids: ingredientPickers.required.ids(),
-        excluded_ids: ingredientPickers.excluded.ids(), complete: $('complete').checked})
+        excluded_ids: ingredientPickers.excluded.ids(), complete: $('complete').checked,
+        ...(cuisine ? {cuisines: [cuisine]} : {}),
+        ...(course ? {courses: [course]} : {}),
+        ...(selectedOccasion ? {occasion: selectedOccasion} : {})})
     });
     if (number !== requestNumber) return;
     current = result.recipes;
+    $('recommend').classList.remove('pending');
+    $('pendingNote').classList.add('hidden');
+    $('pickTags').innerHTML =pickTags.map(tag => `<span class="pick-tag">${escapeHTML(tag)}</span>`).join('');
+    const showPicks = fromButton && current.length > 0;
+    $('step2').classList.toggle('active', !showPicks);
+    $('step3').classList.toggle('active', showPicks);
     $('resultCount').textContent = `Showing ${current.length} of ${result.matched.toLocaleString()} matching recipes`;
-    $('results').innerHTML = current.length ? current.map(recipe => `<article class="panel food">
-      <div class="food-art" aria-hidden="true">🍽️</div><div class="food-body">
-      <span class="score">Estimated rating · ${recipe.predicted_rating.toFixed(2)} / 5</span>
-      <h3 style="margin-top:12px">${escapeHTML(recipe.name)}</h3>
-      <div class="meta"><span>◷ ${recipe.minutes} min</span><span>${recipe.calories === null ? 'Calories unavailable' : Math.round(recipe.calories) + ' kcal (dataset)'}</span></div>
-      <p class="reason">${ingredientPickers.pantry.ids().length ? `${recipe.missing.length} of ${recipe.ingredient_count} ingredients missing from your pantry.` : 'Select pantry ingredients to see what you need.'}</p>
-      <button class="secondary" data-detail="${recipe.id}">View recipe →</button>
-      </div></article>`).join('') : '<div class="empty"><h3>No matching recipes</h3><p>Try increasing cooking time or adjusting your ingredient conditions.</p></div>';
+    const occasionLabel = (occasionOptions.find(item => item.value === selectedOccasion) || {}).label || '';
+    shown = {requiredNames, excludedNames, hasPantry: ingredientPickers.pantry.ids().length > 0,
+      minutes: Number($('time').value), calories,
+      cuisineLabel: cuisine ? $('cuisineSelect').selectedOptions[0].textContent : '',
+      courseLabel: course ? $('courseSelect').selectedOptions[0].textContent : '',
+      occasionLabel, complete: $('complete').checked};
+    $('pickHint').classList.toggle('hidden', current.length === 0);
+    renderResults();
   } catch (error) {
     if (number !== requestNumber) return;
+    $('step2').classList.add('active'); $('step3').classList.remove('active');
     $('resultCount').textContent = 'Recommendations unavailable';
+    $('pickHint').classList.remove('hidden');
     $('results').innerHTML = `<div class="empty" role="alert">${escapeHTML(error.message)}</div>`;
   } finally {
     $('recommend').disabled = false;
   }
 }
-$('recommend').onclick = recommend;
+$('recommend').onclick = () => recommend(true);
+
+const BOOST_LABELS = {nuts_seeds: 'nuts & seeds', grains_rice: 'grains & rice', lamb_goat_game: 'lamb or game',
+  meat_alternatives: 'meat alternatives', leafy_greens: 'leafy greens'};
+function iconTagsHTML(recipe) {
+  return [
+    ...shown.requiredNames.map(name => `<span class="icon-tag yes">${ICON_CHECK}${escapeHTML(name)}</span>`),
+    ...shown.excludedNames.map(name => `<span class="icon-tag no">${ICON_NO}No ${escapeHTML(name)}</span>`),
+    // Bonus categories for the chosen "What's this meal for?" option (e.g. "Has vegetables"), at most 3.
+    ...(recipe.boost_categories || []).slice(0, 3).map(value =>
+      `<span class="icon-tag yes">${ICON_CHECK}Has ${escapeHTML(BOOST_LABELS[value] || labelize(value).toLowerCase())}</span>`),
+    `<span class="icon-tag time">${ICON_CLOCK}${escapeHTML(recipe.minutes)} min</span>`
+  ].join('');
+}
+// Small cuisine / course tags for result cards (first of each, if any).
+function kindTagsHTML(recipe) {
+  return [(recipe.cuisines || [])[0], (recipe.courses || [])[0]]
+    .filter(Boolean)
+    .map(value => `<span class="icon-tag kind">${escapeHTML(labelize(value))}</span>`).join('');
+}
+function matchBadge(recipe, extraClass = '') {
+  const top = current.indexOf(recipe) === 0;
+  return `<span class="match${top ? ' top' : ''}${extraClass}">${top ? 'Top match' : 'Great match'}</span>`;
+}
+
+function renderResults() {
+  const sortBy = $('sortBy').value;
+  const sorted = [...current];
+  if (sortBy === 'missing') sorted.sort((a, b) => a.missing.length - b.missing.length);
+  if (sortBy === 'time') sorted.sort((a, b) => a.minutes - b.minutes);
+  $('results').innerHTML = current.length ? sorted.map(recipe => {
+      const total = recipe.ingredient_count;
+      const have = total - recipe.missing.length;
+      const percent = total ? Math.round(have / total * 100) : 0;
+      const pantryInfo = shown.hasPantry
+        ? `<p class="have">You have ${have} of ${total} ingredients</p>
+      <div class="have-bar" aria-hidden="true"><span style="width:${percent}%"></span></div>
+      ${recipe.missing.length ? `<p class="missing">Missing: ${recipe.missing.map(escapeHTML).join(', ')}</p>` : ''}`
+        : `<p class="reason">Select pantry ingredients to see what you need.</p>`;
+      return `<article class="panel food">
+      <div class="food-art">${courseImgHTML(recipe, '')}${matchBadge(recipe)}</div><div class="food-body">
+      <h3>${escapeHTML(recipe.name)}</h3>
+      <div class="icon-tags">${iconTagsHTML(recipe)}${kindTagsHTML(recipe)}</div>
+      <div class="meta"><span>◷ ${recipe.minutes} min</span><span>${recipe.calories === null ? 'Calories unavailable' : Math.round(recipe.calories) + ' kcal (dataset)'}</span></div>
+      ${pantryInfo}
+      <button class="secondary" data-detail="${recipe.id}">View recipe →</button>
+      </div></article>`;
+  }).join('') : noResultsHTML();
+}
+
+// Empty state: list the filters that were used, then suggest which ones to loosen.
+const ICON_SEARCH = '<svg class="no-results-icon" viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>';
+function noResultsHTML() {
+  const mix = [
+    ...shown.requiredNames,
+    ...shown.excludedNames.map(name => `no ${name}`),
+    `under ${shown.minutes} minutes`,
+    ...(shown.calories ? [`under ${shown.calories} kcal`] : []),
+    ...[shown.cuisineLabel, shown.courseLabel, shown.occasionLabel].filter(Boolean),
+    ...(shown.complete ? ['only recipes I can make right now'] : [])
+  ].map(escapeHTML).join(', ');
+  const tips = [];
+  if (shown.requiredNames.length) tips.push('<strong>Remove a must-include ingredient.</strong> Fewer musts means more recipes fit.');
+  if (shown.minutes < 90) tips.push('<strong>Allow more cooking time.</strong> Move the slider to the right.');
+  if (shown.complete) tips.push('<strong>Add more of what’s in your kitchen,</strong> or uncheck “Only recipes I can make right now”.');
+  if (shown.excludedNames.length) tips.push('<strong>Remove an ingredient from Avoid.</strong>');
+  if (shown.calories) tips.push('<strong>Raise or clear the calorie limit.</strong>');
+  if (shown.cuisineLabel || shown.courseLabel || shown.occasionLabel) tips.push('<strong>Pick another option</strong> under “What’s this meal for?”, or choose any cuisine or meal.');
+  if (!tips.length) tips.push('<strong>Try rating a different dish</strong> on the first page.');
+  return `<div class="empty no-results">${ICON_SEARCH}
+    <h3>No recipes fit all your filters</h3>
+    <p>Your current mix is ${mix}. Loosen one filter on the left and press <strong>Update my picks</strong> again.</p></div>
+    <div class="more-ways"><h4>Ways to find more dishes</h4><ul>${tips.map(tip => `<li>${tip}</li>`).join('')}</ul></div>`;
+}
+$('sortBy').onchange = () => { if (!$('recommend').disabled) renderResults(); };
 $('results').onclick = event => {
   const button = event.target.closest('[data-detail]');
   if (button) showDetail(Number(button.dataset.detail));
@@ -208,18 +354,63 @@ $('results').onclick = event => {
 function showDetail(id) {
   const recipe = current.find(item => item.id === id);
   if (!recipe) return;
-  $('detailBody').innerHTML = `<h2>${escapeHTML(recipe.name)}</h2>
-    <p class="muted">${recipe.minutes} min · Food.com recipe ${recipe.id}</p>
-    <h3>Ingredients</h3><ul>${recipe.ingredients.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul>
-    <h3>Method</h3><ol>${recipe.steps.map(step => `<li>${escapeHTML(step)}</li>`).join('')}</ol>
-    <h3>How was it?</h3><div class="stars">${[1,2,3,4,5].map(n => `<button class="star ${n <= (state.feedback[id] || 0) ? 'on' : ''}" data-feedback="${id}" data-value="${n}" aria-label="Rate cooked recipe ${n} out of 5">★</button>`).join('')}</div>
-    <small>Feedback stays in this browser and does not retrain the model.</small>`;
+  const missingLower = recipe.missing.map(name => name.toLowerCase());
+  const total = recipe.ingredient_count;
+  const have = total - recipe.missing.length;
+  const ingredientItems = recipe.ingredients.map(item => {
+    const text = item.toLowerCase();
+    const isMissing = missingLower.some(name => text.includes(name));
+    const mark = !shown.hasPantry ? ''
+      : isMissing ? '<span class="ing-icon need" aria-label="Missing">+</span>'
+      : '<span class="ing-icon got" aria-label="You have this">✓</span>';
+    return `<li>${mark}<span>${escapeHTML(item)}</span></li>`;
+  }).join('');
+  const copyButton = shown.hasPantry && recipe.missing.length
+    ? `<button class="secondary copy-list" data-copy="${recipe.id}">Copy shopping list (${recipe.missing.length} items)</button>` : '';
+  const kind = [(recipe.cuisines || [])[0], (recipe.courses || [])[0]].filter(Boolean).map(labelize).join(' · ');
+  const meta = [`${recipe.minutes} min`,
+    recipe.calories === null ? 'Calories unavailable' : `${Math.round(recipe.calories)} kcal per serving`,
+    ...(kind ? [kind] : [])].map(text => `<span>${escapeHTML(text)}</span>`).join('');
+  const verdict = state.feedback[id];
+  const thanks = verdict === 'yes' ? 'Thanks! Glad this one fits you.'
+    : verdict === 'no' ? 'Thanks for telling us. Try another dish from your picks.' : '';
+  $('detailBody').innerHTML = `<div class="detail-top">${courseImgHTML(recipe, 'detail-img')}
+    <div class="detail-head">${matchBadge(recipe, ' inline')}
+    <h2 class="detail-title">${escapeHTML(recipe.name)}</h2>
+    <p class="detail-meta">${meta}</p>
+    <div class="fit-box"><h3>Why it fits you</h3><div class="icon-tags">${iconTagsHTML(recipe)}</div></div></div></div>
+    <div class="detail-cols">
+      <section><div class="col-head"><h3>Ingredients</h3>${shown.hasPantry ? `<small class="muted">You have ${have} of ${total}</small>` : ''}</div>
+        <ul class="ing-list${shown.hasPantry ? ' marked' : ''}">${ingredientItems}</ul>
+        ${copyButton}
+        <p class="allergy">Allergies? This list comes from recipe data and may miss hidden ingredients. Always check labels.</p></section>
+      <section><h3>Steps</h3><ol class="step-list">${recipe.steps.map((step, index) => `<li><span class="step-num" aria-hidden="true">${index + 1}</span><span>${escapeHTML(step)}</span></li>`).join('')}</ol>
+        <div class="good-pick"><span>Was this a good pick for you?</span>
+          <div class="good-pick-buttons">
+            <button type="button" class="pick-yes" data-feedback="${id}" data-value="yes" aria-pressed="${verdict === 'yes'}">Yes, more like this</button>
+            <button type="button" class="pick-no" data-feedback="${id}" data-value="no" aria-pressed="${verdict === 'no'}">Not for me</button>
+          </div>
+          ${thanks ? `<p class="good-pick-thanks" role="status">${thanks}</p>` : ''}
+        </div></section>
+    </div>`;
   if (!$('details').open) $('details').showModal();
 }
 $('detailBody').onclick = event => {
+  const copy = event.target.closest('[data-copy]');
+  if (copy) {
+    const recipe = current.find(item => item.id === Number(copy.dataset.copy));
+    if (!recipe) return;
+    const label = copy.textContent;
+    navigator.clipboard.writeText(recipe.missing.join('\n'))
+      .then(() => { copy.textContent = 'Copied!'; })
+      .catch(() => { copy.textContent = 'Copy failed. Please try again.'; })
+      .finally(() => setTimeout(() => { copy.textContent = label; }, 2000));
+    return;
+  }
   const button = event.target.closest('[data-feedback]');
   if (!button) return;
-  state.feedback[button.dataset.feedback] = Number(button.dataset.value);
+  // Simple interaction only: remembered in this browser, does not change recommendations.
+  state.feedback[button.dataset.feedback] = button.dataset.value;
   save(); showDetail(Number(button.dataset.feedback));
 };
 $('close').onclick = () => $('details').close();
@@ -229,16 +420,101 @@ $('reset').onclick = () => {
   Object.values(ingredientPickers).forEach(picker => picker.clear());
   $('calories').value = '';
   $('complete').checked = false; $('time').value = '60'; $('timeLabel').textContent = '60';
+  $('cuisineSelect').value = ''; $('courseSelect').value = '';
+  selectedOccasion = ''; renderOccasions();
   $('onboardingError').classList.add('hidden');
   renderTaste(); $('edit').click();
 };
+// "What's this meal for?": one option at a time; click the selected one again to clear it.
+let occasionOptions = [], selectedOccasion = '';
+function renderOccasions() {
+  $('occasionButtons').innerHTML = occasionOptions.map(item => {
+    const on = item.value === selectedOccasion;
+    return `<button type="button" class="occasion-btn" data-occasion="${escapeHTML(item.value)}" aria-pressed="${on}">${escapeHTML(item.label)}${on ? ' ✓' : ''}</button>`;
+  }).join('');
+  const chosen = occasionOptions.find(item => item.value === selectedOccasion);
+  $('occasionNote').hidden = !chosen;
+  $('occasionNote').innerHTML = chosen ? `<strong>${escapeHTML(chosen.label)}:</strong> ${escapeHTML(chosen.description)}` : '';
+}
+$('occasionButtons').onclick = event => {
+  const button = event.target.closest('[data-occasion]');
+  if (!button) return;
+  selectedOccasion = selectedOccasion === button.dataset.occasion ? '' : button.dataset.occasion;
+  renderOccasions();
+  recommend(true); // update picks right away (also applies any other filters already changed)
+};
+
+// "Browse by category": pick a category, then an ingredient -> added to the pantry picker.
+let ingredientCategories = [];
+function renderCategoryIngredients() {
+  const select = $('categoryIngredientSelect');
+  const category = ingredientCategories.find(item => item.value === $('categorySelect').value);
+  select.innerHTML = '<option value="">Add an ingredient…</option>';
+  select.disabled = !category;
+  if (!category) return;
+  const owned = ingredientPickers.pantry.selected;
+  category.ingredients.forEach(item => {
+    const option = document.createElement('option');
+    option.value = String(item.id);
+    option.textContent = owned.has(item.id) ? `${item.name} ✓` : item.name;
+    option.disabled = owned.has(item.id);
+    select.append(option);
+  });
+}
+$('categorySelect').onchange = renderCategoryIngredients;
+$('categoryIngredientSelect').onchange = () => {
+  const value = $('categoryIngredientSelect').value;
+  if (value === '') return;
+  const category = ingredientCategories.find(item => item.value === $('categorySelect').value);
+  const item = category && category.ingredients.find(ingredient => ingredient.id === Number(value));
+  if (item) ingredientPickers.pantry.add(item, false);  // re-renders this list (✓) and resets it
+};
+// Refresh the ✓ marks whenever pantry chips change (added by search, removed with ×, reset).
+ingredientPickers.pantry.onChange = renderCategoryIngredients;
+async function loadIngredientCategories() {
+  try {
+    const result = await api('/api/ingredient-categories');
+    ingredientCategories = result.categories || [];
+    ingredientCategories.forEach(category => {
+      const option = document.createElement('option');
+      option.value = category.value;
+      option.textContent = category.label;
+      $('categorySelect').append(option);
+    });
+    $('categoryBrowse').hidden = !ingredientCategories.length;
+  } catch (_) {
+    $('categoryBrowse').hidden = true;
+  }
+}
+
+// Fill Cuisine / Meal dropdowns and occasion buttons from /api/filters. On failure only "Any" stays.
+async function loadFilters() {
+  try {
+    const result = await api('/api/filters');
+    occasionOptions = result.occasions || [];
+    renderOccasions();
+    $('occasionBox').hidden = !occasionOptions.length;
+    [['cuisineSelect', result.cuisines], ['courseSelect', result.courses]].forEach(([id, options]) => {
+      (options || []).forEach(item => {
+        const option = document.createElement('option');
+        option.value = item.value;
+        option.textContent = item.label;
+        $(id).append(option);
+      });
+    });
+  } catch (_) {}
+}
 async function initialize() {
+  loadFilters();
+  loadIngredientCategories();
   $('continue').disabled = true;
   $('ratingCount').textContent = 'Loading five real recipes…';
   try {
     if (location.protocol === 'file:') throw new Error('Run python3 recommendation_server.py, then open http://127.0.0.1:8000.');
     const result = await api('/api/menu');
-    menu = result.recipes;
+    allRecipes = result.recipes;
+    menu = allRecipes.filter(recipe => recipe.fixed);
+    shownIds = new Set(menu.map(recipe => recipe.i));
     const valid = new Set(menu.map(recipe => String(recipe.i)));
     state.ratings = Object.fromEntries(Object.entries(state.ratings).filter(([key, value]) => valid.has(key) && [1,2,3,4,5].includes(value)));
     save(); renderTaste(); $('continue').disabled = false;

@@ -2,6 +2,7 @@
 import argparse
 import ast
 import json
+import re
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +16,130 @@ from sklearn.preprocessing import MultiLabelBinarizer, normalize
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / 'model' / '10_epoch_matrix_factorization.npz'
 DATASET_DIR = ROOT / 'dataset'
+
+# First-page menu: five fixed recipes, then 23 popular backups (Food.com recipe ids).
+FIXED_MENU_IDS = [32844, 2496, 90674, 52272, 32321]
+BACKUP_MENU_IDS = [30081, 99476, 129926, 39087, 68955, 28148, 67256, 33919, 10744, 150863, 87782, 43509, 135350,
+                   31128, 15411, 34382, 43023, 73166, 5170, 50719, 48760, 56103, 38298]
+
+
+def pretty_name(name):
+    """Display-only title: 'denny s style  french toast' -> "Denny's Style French Toast"."""
+    text = ' '.join(str(name).split())
+    text = re.sub(r"(?<=[A-Za-z]) s(?= |$)", "'s", text)
+    return ' '.join(word[:1].upper() + word[1:] for word in text.split(' '))
+
+
+SKIPPED_LABELS = {'', 'unclassified', 'general'}
+LABEL_OVERRIDES = {'soup_stew': 'Soup & Stew'}
+
+
+# "Browse by category" (pantry): categories left out, and nicer display names.
+HIDDEN_INGREDIENT_CATEGORIES = {'water_ice', 'non_food_item', 'unclassified'}
+CATEGORY_LABELS = {
+    'spices_seasonings': 'Spices & seasonings', 'oils_fats': 'Oils & fats',
+    'sugars_sweeteners': 'Sugars & sweeteners', 'nuts_seeds': 'Nuts & seeds',
+    'vinegars_acids': 'Vinegars & acids', 'stocks_broths': 'Stocks & broths',
+    'sauces_condiments': 'Sauces & condiments', 'grains_rice': 'Grains & rice',
+    'pasta_noodles': 'Pasta & noodles', 'lamb_goat_game': 'Lamb, goat & game',
+    'butter_margarine': 'Butter & margarine', 'milk_cream': 'Milk & cream',
+    'chocolate_cocoa': 'Chocolate & cocoa', 'bread_bakery': 'Bread & bakery',
+    'flour_baking_mix': 'Flour & baking mix', 'yogurt_cultured_dairy': 'Yogurt & cultured dairy',
+    'pickled_fermented': 'Pickled & fermented', 'soups_prepared_foods': 'Soups & prepared foods',
+    'thickeners_gelling': 'Thickeners & gelling', 'additives_supplements': 'Additives & supplements',
+    'nonalcoholic_beverages': 'Non-alcoholic drinks', 'meat_alternatives': 'Meat alternatives',
+    'leafy_greens': 'Leafy greens', 'baking_agents': 'Baking agents',
+}
+MAX_INGREDIENTS_PER_CATEGORY = 150
+
+
+def split_labels(value):
+    """'main|soup_stew|general' -> ['main', 'soup_stew'] (keeps order, drops blanks/duplicates)."""
+    if not isinstance(value, str):
+        return []
+    labels = [label.strip() for label in value.split('|')]
+    return list(dict.fromkeys(label for label in labels if label not in SKIPPED_LABELS))
+
+
+def pretty_label(value):
+    """'north_american' -> 'North American', 'southern_us' -> 'Southern US'."""
+    if value in LABEL_OVERRIDES:
+        return LABEL_OVERRIDES[value]
+    return ' '.join('US' if word == 'us' else word[:1].upper() + word[1:]
+                    for word in value.split('_'))
+
+
+MEAT_CATEGORIES = frozenset({'beef', 'fish', 'lamb_goat_game', 'pork', 'poultry', 'shellfish'})
+NON_VEGAN_CATEGORIES = MEAT_CATEGORIES | {'eggs', 'yogurt_cultured_dairy', 'butter_margarine',
+                                          'milk_cream', 'cheese'}
+# Ingredient words that mean a dish is not vegetarian even when the category file misses it
+# (e.g. "chicken broth" is filed under stocks_broths, "fish sauce" under sauces).
+MEAT_WORDS = re.compile(r'\b(chicken|beef|pork|ham|bacon|turkey|sausages?|anchov\w*|fish|shrimp'
+                        r'|gelatin|lard|prosciutto|pepperoni|salami)\b')
+
+
+def has_meat_words(ingredients):
+    return any(MEAT_WORDS.search(str(item).lower()) for item in ingredients)
+
+
+HOLIDAY_PATTERN = re.compile(r'\b(christmas|xmas|thanksgiving|halloween|easter|valentine|new years?'
+                             r'|lunar|diwali|moon ?cake|mid autumn|holiday)\b')
+
+
+def is_nutritious(values):
+    # values = nutrition list: [0] calories, [1] total fat PDV, [2] sugar PDV, [4] saturated fat PDV
+    return (len(values) >= 5 and values[0] <= 700 and values[1] <= 30
+            and values[2] <= 20 and values[4] <= 30)
+
+
+# "Bonus" ingredient categories per option (from the team's QuickFits doc). They never remove a
+# dish; they only move dishes that have them a little higher. Each matching category adds
+# BOOST_PER_CATEGORY to the ranking score, counting at most BOOST_MAX_CATEGORIES categories, so the
+# biggest bonus is +0.15 (top-10 model scores are usually within ~0.1-0.3 of each other).
+OCCASION_BOOSTS = {
+    'vegetarian': frozenset({'vegetables', 'legumes', 'leafy_greens', 'meat_alternatives', 'fruit',
+                             'nuts_seeds', 'grains_rice'}),
+    'vegan': frozenset({'vegetables', 'legumes', 'fruit', 'meat_alternatives', 'grains_rice'}),
+    'nutritious': frozenset({'vegetables', 'grains_rice', 'poultry', 'fish', 'leafy_greens',
+                             'fruit'}),
+    'special': frozenset({'beef', 'shellfish', 'poultry', 'pork', 'lamb_goat_game', 'vegetables',
+                          'alcohol'}),
+}
+BOOST_PER_CATEGORY = 0.05
+BOOST_MAX_CATEGORIES = 3
+
+
+# "What's this meal for?" options, in display order. Each rule gets one recipe row (a dict).
+OCCASIONS = {
+    'quick': {'label': 'Quick & easy',
+              'description': 'Ready in 30 minutes or less, with few steps and ingredients.',
+              'rule': lambda r: (r['minutes'] <= 30 and r['n_steps'] <= 10
+                                 and r['n_ingredients'] <= 15
+                                 and not {'main', 'lunch'}.isdisjoint(r['courses']))},
+    'meat': {'label': 'Meat lovers',
+             'description': 'Dishes built around beef, pork, poultry, lamb, fish or shellfish.',
+             'rule': lambda r: not MEAT_CATEGORIES.isdisjoint(r['categories'])},
+    'vegetarian': {'label': 'Vegetarian',
+                   'description': 'No meat, poultry, fish or shellfish.',
+                   'rule': lambda r: (MEAT_CATEGORIES.isdisjoint(r['categories'])
+                                     and not has_meat_words(r['ingredients']))},
+    'vegan': {'label': 'Vegan',
+              'description': 'No meat, fish, eggs or dairy.',
+              'rule': lambda r: (NON_VEGAN_CATEGORIES.isdisjoint(r['categories'])
+                                and not has_meat_words(r['ingredients']))},
+    'nutritious': {'label': 'Nutritious',
+                   'description': 'Lighter dishes: up to 700 calories, with moderate fat and sugar.',
+                   'rule': lambda r: is_nutritious(r['nutrition_values'])},
+    'special': {'label': 'Special occasion',
+                'description': 'Bigger dishes worth the extra time for a celebration.',
+                'rule': lambda r: r['minutes'] >= 60 and r['n_steps'] >= 10},
+    'dessert': {'label': 'Dessert',
+                'description': 'Sweet treats and desserts.',
+                'rule': lambda r: 'dessert' in r['courses']},
+    'holiday': {'label': 'Holiday',
+                'description': 'Festive dishes for Christmas, Thanksgiving, New Year and more.',
+                'rule': lambda r: bool(HOLIDAY_PATTERN.search(str(r['name']).lower()))},
+}
 
 
 def parse_list(value):
@@ -76,11 +201,47 @@ class RecipeRecommender:
         catalog['ingredient_ids'] = catalog.ingredient_ids.map(lambda s: frozenset(parse_list(s)))
         catalog['steps'] = catalog.steps.map(parse_list)
         catalog['calories'] = catalog.nutrition.map(lambda s: float(parse_list(s)[0]))
+        # Keep the nutrition numbers as a list before dropping the text column (used by "Nutritious").
+        catalog['nutrition_values'] = catalog.nutrition.map(
+            lambda s: [float(value) for value in parse_list(s)])
+        catalog['n_steps'] = catalog.steps.map(len)
+        catalog['n_ingredients'] = catalog.ingredients.map(len)
         self.catalog = catalog.drop(columns='nutrition').reset_index(drop=True)
         categories = pd.read_csv(dataset_dir / 'pantry_pal_ingredient_categories.csv',
                                  usecols=['ingredient_id', 'category_label'])
         metadata = pd.read_csv(dataset_dir / 'pantry_pal_recipe_course_cuisine.csv',
                                usecols=['recipe_id', 'course_type', 'cuisine_style'])
+        # Display/filter labels per recipe; recipes missing from the CSV get empty lists.
+        course_map = dict(zip(metadata.recipe_id, metadata.course_type.map(split_labels)))
+        cuisine_map = dict(zip(metadata.recipe_id, metadata.cuisine_style.map(split_labels)))
+        self.catalog['courses'] = self.catalog.id.map(lambda rid: course_map.get(rid, []))
+        self.catalog['cuisines'] = self.catalog.id.map(lambda rid: cuisine_map.get(rid, []))
+        # Ingredient categories per recipe ('poultry|beef|pork' is split into three labels).
+        category_lookup = {}
+        for ingredient_id, label_text in zip(categories.ingredient_id, categories.category_label):
+            category_lookup[int(ingredient_id)] = frozenset(
+                label.strip() for label in str(label_text).split('|') if label.strip())
+        self.catalog['categories'] = self.catalog.ingredient_ids.map(
+            lambda ids: frozenset(label for ingredient in ids
+                                  for label in category_lookup.get(ingredient, ())))
+        # Work out once, at startup, which "What's this meal for?" options each recipe fits.
+        rule_columns = ['name', 'minutes', 'n_steps', 'n_ingredients', 'courses', 'categories',
+                        'nutrition_values', 'ingredients']
+        self.catalog['occasions'] = [
+            frozenset(key for key, option in OCCASIONS.items() if option['rule'](row))
+            for row in self.catalog[rule_columns].to_dict('records')]
+        course_counts = Counter(label for labels in self.catalog.courses for label in labels)
+        cuisine_counts = Counter(label for labels in self.catalog.cuisines for label in labels)
+        occasion_counts = Counter(key for keys in self.catalog.occasions for key in keys)
+        self.filter_options = {
+            'cuisines': [{'value': value, 'label': pretty_label(value), 'count': count}
+                         for value, count in cuisine_counts.most_common() if count >= 50],
+            'courses': [{'value': value, 'label': pretty_label(value), 'count': count}
+                        for value, count in course_counts.most_common()],
+            'occasions': [{'value': key, 'label': option['label'],
+                           'description': option['description'], 'count': occasion_counts[key]}
+                          for key, option in OCCASIONS.items()],
+        }
         # Use every PP recipe for a consistent metadata vocabulary and Q alignment.
         feature_recipes = pp.copy()
         feature_recipes['ingredient_ids'] = feature_recipes.ingredient_ids.map(parse_list)
@@ -94,27 +255,53 @@ class RecipeRecommender:
             {'id': int(index), 'name': self.ingredient_names[index], 'recipes': count}
             for index, count in counts_by_id.most_common()
         ]
+        # "Browse by category": only ingredients the catalog really uses (ingredient_options,
+        # already sorted by recipes, most first). An ingredient can sit in several categories.
+        grouped = {}
+        for item in self.ingredient_options:
+            for label in category_lookup.get(item['id'], ()):
+                if label not in HIDDEN_INGREDIENT_CATEGORIES:
+                    grouped.setdefault(label, []).append(item)
+        ordered = sorted(grouped.items(),
+                         key=lambda pair: (-sum(item['recipes'] for item in pair[1]), pair[0]))
+        self.ingredient_categories = [
+            {'value': label, 'label': CATEGORY_LABELS.get(label, pretty_label(label)),
+             'ingredients': items[:MAX_INGREDIENTS_PER_CATEGORY]}
+            for label, items in ordered]
         indices = self.catalog.i.to_numpy(dtype=np.int64)
         if not (np.isfinite(self.Q[indices]).all()
                 and np.isfinite(self.recipe_bias[indices]).all()
                 and np.isfinite(self.global_mean)):
             raise ValueError('The model contains non-finite parameters.')
-        self.menu = (self.catalog.loc[self.catalog.minutes.between(10, 60)]
-                     .sort_values(['n_ratings', 'i'], ascending=[False, True]).head(5))
-        if len(self.menu) < 5:
-            raise ValueError('Five trained recipes taking 10–60 minutes are required.')
+        by_id = self.catalog.set_index('id', drop=False)
+        menu_rows = []
+        for recipe_id, fixed in ([(rid, True) for rid in FIXED_MENU_IDS]
+                                 + [(rid, False) for rid in BACKUP_MENU_IDS]):
+            if recipe_id not in by_id.index:
+                print(f'Warning: menu recipe {recipe_id} is not in the trained catalog; skipped.',
+                      flush=True)
+                continue
+            row = by_id.loc[recipe_id].copy()
+            row['fixed'] = fixed
+            menu_rows.append(row)
+        self.menu = pd.DataFrame(menu_rows).reset_index(drop=True)
+        if len(self.menu) == 0 or self.menu.fixed.sum() < 5:
+            raise ValueError('All five fixed menu recipes must be in the trained catalog.')
 
     @staticmethod
     def serialize(row):
         return {
-            'id': int(row['id']), 'i': int(row['i']), 'name': str(row['name']),
+            'id': int(row['id']), 'i': int(row['i']), 'name': pretty_name(row['name']),
             'minutes': float(row['minutes']), 'ingredients': list(row['ingredients']),
             'steps': list(row['steps']), 'n_ratings': int(row['n_ratings']),
             'calories': float(row['calories']) if np.isfinite(row['calories']) else None,
+            'courses': [str(label) for label in row['courses']],
+            'cuisines': [str(label) for label in row['cuisines']],
         }
 
     def get_menu(self):
-        return [self.serialize(row) for _, row in self.menu.iterrows()]
+        return [{**self.serialize(row), 'fixed': bool(row['fixed'])}
+                for _, row in self.menu.iterrows()]
 
     def search_ingredients(self, query):
         query = query.strip().casefold()
@@ -130,6 +317,16 @@ class RecipeRecommender:
             raise ValueError('Select ingredients from the dropdown.')
         if any(type(value) is not int or value not in self.ingredient_names for value in values):
             raise ValueError('Unknown ingredient selection. Choose a dataset ingredient.')
+        return set(values)
+
+    @staticmethod
+    def label_selection(payload, key):
+        values = payload.get(key)
+        if values is None:
+            return set()
+        if (not isinstance(values, list) or len(values) > 100
+                or any(not isinstance(value, str) for value in values)):
+            raise ValueError(f'{key} must be a list of text values.')
         return set(values)
 
     def recommend(self, payload):
@@ -171,6 +368,13 @@ class RecipeRecommender:
         excluded = self.ingredient_selection(payload, 'excluded_ids')
         if required & excluded:
             raise ValueError('An ingredient cannot be both required and excluded.')
+        wanted_cuisines = self.label_selection(payload, 'cuisines')
+        wanted_courses = self.label_selection(payload, 'courses')
+        occasion = payload.get('occasion')
+        if occasion in (None, ''):
+            occasion = None
+        elif not isinstance(occasion, str) or occasion not in OCCASIONS:
+            raise ValueError('Unknown "What\'s this meal for?" option.')
         candidates = self.catalog.loc[
             ~self.catalog.i.isin(indices) & self.catalog.minutes.le(minutes)
         ].copy()
@@ -183,6 +387,14 @@ class RecipeRecommender:
             candidates = candidates.loc[
                 candidates.ingredient_ids.map(lambda ids: required.issubset(ids))
             ].copy()
+        if wanted_cuisines:
+            candidates = candidates.loc[
+                candidates.cuisines.map(lambda labels: not wanted_cuisines.isdisjoint(labels))
+            ].copy()
+        if wanted_courses:
+            candidates = candidates.loc[
+                candidates.courses.map(lambda labels: not wanted_courses.isdisjoint(labels))
+            ].copy()
         if payload.get('complete') and not pantry:
             raise ValueError('Enter pantry ingredients before selecting pantry-only recipes.')
         candidates['missing'] = candidates.ingredient_ids.map(
@@ -190,17 +402,28 @@ class RecipeRecommender:
         candidates['ingredient_count'] = candidates.ingredient_ids.map(len)
         if payload.get('complete'):
             candidates = candidates.loc[candidates.missing.map(len).eq(0)].copy()
+        if occasion:
+            candidates = candidates.loc[
+                candidates.occasions.map(lambda keys: occasion in keys)].copy()
         ids = candidates.i.to_numpy(dtype=np.int64)
         k = self.Q.shape[1]
         candidates['score'] = (self.global_mean + self.recipe_bias[ids] + parameters[-1]
                                + self.Q[ids] @ parameters[:k]
                                + np.asarray(.5 * self.F[ids] @ parameters[k:-1]).ravel())
+        # Ranking score = model score + small bonus for the chosen option's bonus categories.
+        # predicted_rating below still comes from the model score alone.
+        boost_categories = OCCASION_BOOSTS.get(occasion, frozenset())
+        candidates['boost'] = candidates.categories.map(
+            lambda labels: BOOST_PER_CATEGORY * min(len(labels & boost_categories),
+                                                    BOOST_MAX_CATEGORIES))
+        candidates['rank_score'] = candidates.score + candidates.boost
         results = []
-        for _, row in candidates.nlargest(10, 'score').iterrows():
+        for _, row in candidates.nlargest(10, 'rank_score').iterrows():
             result = self.serialize(row)
             result.update(predicted_rating=float(np.clip(row['score'], 1, 5)),
                           score=float(row['score']), missing=list(row['missing']),
-                          ingredient_count=int(row['ingredient_count']))
+                          ingredient_count=int(row['ingredient_count']),
+                          boost_categories=sorted(row['categories'] & boost_categories))
             results.append(result)
         return {'recipes': results, 'matched': len(candidates)}
 
@@ -222,9 +445,23 @@ def make_handler(recommender):
             route = urlparse(self.path).path
             if route == '/api/menu':
                 self.respond(200, {'recipes': recommender.get_menu(), 'model': MODEL_PATH.name})
+            elif route == '/api/filters':
+                self.respond(200, recommender.filter_options)
+            elif route == '/api/ingredient-categories':
+                self.respond(200, {'categories': recommender.ingredient_categories})
             elif route == '/api/ingredients':
                 query = parse_qs(urlparse(self.path).query).get('q', [''])[0]
                 self.respond(200, {'ingredients': recommender.search_ingredients(query)})
+            elif route.startswith('/images/'):
+                # Course pictures: only simple file names like main.jpg (no folders, no '..').
+                name = route[len('/images/'):]
+                match = re.fullmatch(r'[A-Za-z0-9_-]+\.(jpg|png)', name)
+                path = ROOT / 'images' / name
+                if match and path.is_file():
+                    mime = 'image/jpeg' if match.group(1) == 'jpg' else 'image/png'
+                    self.respond(200, path.read_bytes(), mime)
+                else:
+                    self.respond(404, {'error': 'Not found.'})
             elif route in ('/', '/index.html', '/app.js'):
                 name = 'app.js' if route == '/app.js' else 'index.html'
                 mime = 'text/javascript' if name.endswith('.js') else 'text/html'
