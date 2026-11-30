@@ -48,7 +48,11 @@ Date: 2026-11-29  Author: Charlene (UI/UX)
 - It only affects ranking and never removes recipes. The returned `predicted_rating` still comes from the model score alone.
 - Results include a new `boost_categories` field; the frontend shows it as tags like "Has vegetables".
 
-### 6. Two-level ingredient dropdown
+### 6. Removable "Your taste" tags
+- The page shows taste tags (cuisine / course of the dishes rated 4–5 stars). Removing one sends `removed_tags` (list of cuisine/course values) to `POST /api/recommend`.
+- Added `TAG_PENALTY = 0.1`: each removed tag a recipe has lowers its ranking score by 0.1. Re-ranking only, like the boost; recipes are never removed and the model is unchanged.
+
+### 7. Two-level ingredient dropdown
 - Added `self.ingredient_categories` and `GET /api/ingredient-categories`: 38 categories (excluding water_ice, non_food_item, unclassified), up to 150 ingredients each, sorted by number of recipes.
 
 ## API summary
@@ -58,12 +62,12 @@ Date: 2026-11-29  Author: Charlene (UI/UX)
 | GET | /api/filters | New |
 | GET | /api/ingredient-categories | New |
 | GET | /images/<file> | New |
-| POST | /api/recommend | Changed: accepts `cuisines`, `courses`, `occasion`; results add `courses`, `cuisines`, `boost_categories` |
+| POST | /api/recommend | Changed: accepts `cuisines`, `courses`, `occasion`, `removed_tags`; results add `courses`, `cuisines`, `boost_categories` |
 
 ## Frontend summary (app.js / index.html)
 - Page 1: 5 fixed dishes with course images and a "Show another dish" button.
 - Page 2: Cuisine / Meal dropdowns, two-level ingredient dropdown, "What's this meal for?" buttons (clicking one refreshes picks immediately), course images and cuisine/course tags on cards, and a new no-results screen with tips based on the active filters.
-- Recipe detail: wide two-column layout (image left; title, time / calories / cuisine · course, and "Why it fits you" right), Ingredients and Steps cards, "← Back to your picks", and a "Was this a good pick for you?" Yes / No button (interaction only; nothing is stored on the server).
+- Recipe detail: a full page (step 3) instead of a pop-up, with a wide two-column layout (image left; title, time / calories / cuisine · course, and "Why it fits you" right), Ingredients and Steps cards, "← Back to your picks", and a "Was this a good pick for you?" Yes / No button (interaction only; nothing is stored on the server).
 
 ## What I tested
 - The server starts normally; /api/menu returns 28 recipes (5 fixed).

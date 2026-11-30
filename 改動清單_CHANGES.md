@@ -44,7 +44,11 @@
   - Carbs & cheese 刪除（超過一半的菜都符合，沒有篩選效果）。
   - 加分排序（11/29 加）：`OCCASION_BOOSTS`。選 vegetarian / vegan / nutritious / special 時，菜裡每有一個「加分類別」，排序分數 +0.05，最多算 3 個（最多 +0.15）。只影響排序，不會刪菜；回傳的 predicted_rating 仍是模型原始分數。結果多回傳 `boost_categories`，前端顯示成「Has vegetables」之類的標籤。
 
-### 5. 食材兩層下拉
+### 5. 可以移除的「Your taste」標籤
+- 網頁依使用者給 4–5 顆星的菜，顯示風格／類型標籤。按 × 移除後，會把 `removed_tags`（風格或類型的值）送到 `POST /api/recommend`。
+- 新增 `TAG_PENALTY = 0.1`：菜每符合一個被移除的標籤，排序分數 −0.1。只影響排序（跟加分排序一樣），不刪菜、不動模型。
+
+### 6. 食材兩層下拉
 - 新增 `self.ingredient_categories` 與 `GET /api/ingredient-categories`：38 個類別（不含 water_ice、non_food_item、unclassified），每類最多 150 個食材，依使用道數排序。
 
 ## 新 API 一覽
@@ -54,7 +58,10 @@
 | GET | /api/filters | 新增 |
 | GET | /api/ingredient-categories | 新增 |
 | GET | /images/<file> | 新增 |
-| POST | /api/recommend | 修改：可多帶 `cuisines`、`courses`、`occasion`；回傳的菜多 `courses`、`cuisines` |
+| POST | /api/recommend | 修改：可多帶 `cuisines`、`courses`、`occasion`、`removed_tags`；回傳的菜多 `courses`、`cuisines` |
+
+## 前端摘要（app.js / index.html）
+- 頁首、第一頁、第二頁照設計圖 v3 重做；食譜詳細頁改成完整的第三頁（不是跳出視窗）；Your taste 標籤可移除；頁尾簡化成「Recipes come from Food.com. Reset」。
 
 ## 我測過的
 - 伺服器能正常啟動，/api/menu 回傳 28 道（5 道 fixed）。

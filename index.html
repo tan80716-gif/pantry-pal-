@@ -33,11 +33,112 @@ dialog#details .close{float:none;display:inline-flex;align-items:center;min-heig
 .good-pick-thanks{flex-basis:100%;margin:0;font-size:14px;color:var(--green)}
 @media(max-width:760px){.detail-top{grid-template-columns:1fr}.detail-top .detail-img{height:180px}dialog#details{padding:20px}}
 </style>
+<style>/* Design v3: header + page 1 (Your taste) */
+header{padding:18px 5%;flex-wrap:wrap;gap:12px}.brand{font-size:22px}
+.steps{margin:0;gap:8px;flex-wrap:wrap;font-size:14px}.step{padding:8px 14px;border-radius:999px;border:1px solid var(--line);color:#5f685d}
+.step.active{background:var(--green);color:#fff;border-color:var(--green)}.step.done{color:var(--green)}.step.done::after{content:" ✓"}
+main{padding:40px 28px 56px}
+.eyebrow{margin:0;font-size:13px;letter-spacing:1.5px;text-transform:uppercase;color:#5f685d}
+.page-title{font:400 48px/1.1 Georgia,serif;letter-spacing:-1.5px;margin:10px 0 12px}
+.lead{margin:0 0 32px;max-width:620px;line-height:1.6;color:#5f685d;font-size:17px}
+#onboarding .grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px}
+.taste{padding:0;overflow:hidden;display:flex;flex-direction:column;border-radius:16px}
+.taste .taste-img{height:140px;border-radius:0;margin:0}
+.taste-body{padding:16px;display:flex;flex-direction:column;gap:6px;flex-grow:1}
+.taste h3{margin:0;font-size:17px;line-height:1.3}.taste-meta{margin:0;font-size:13px;color:#5f685d}
+.taste .stars{margin:auto 0 0;padding-top:12px;gap:2px}
+.taste .star{font-size:28px;line-height:1;padding:8px 4px;min-width:36px;min-height:44px;color:#b9b6a6}.taste .star.on{color:#c58932}
+.rate-text{font-size:13px;color:#5f685d}
+.swap{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:4px;border:1px solid var(--line);background:#fffdf7;border-radius:10px;padding:8px 12px;font-size:13px;color:var(--ink);font-weight:400;min-height:44px}
+.swap:hover:not(:disabled){background:#f3f0e4}
+.taste-bar{margin-top:32px;background:#fffdf7;border:1px solid var(--line);border-radius:16px;padding:18px 22px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px}
+.taste-bar>div{display:flex;flex-direction:column;gap:4px}#ratingCount{font-size:16px}#tasteSummary{font-size:14px}
+#continue{padding:14px 24px;font-size:16px;min-height:48px}
+@media(max-width:520px){.page-title{font-size:34px}}
+</style>
+<style>/* Design v3: page 2 (Your kitchen + top picks) */
+#kitchen .layout{grid-template-columns:minmax(300px,360px) 1fr;gap:28px;align-items:start}
+.kitchen-panel{border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:24px}
+.side-title{font:400 26px Georgia,serif;margin:0 0 6px}.side-sub{margin:0;font-size:14px;color:#5f685d;line-height:1.5}
+.side-block{display:flex;flex-direction:column;gap:8px}.side-block.bordered{border-top:1px solid var(--line);padding-top:20px;gap:10px}
+.side-label{font-size:14px;font-weight:650}.avoid-label{margin-top:8px}.side-field{display:flex;flex-direction:column;gap:6px}
+.kitchen-panel .ingredient-picker{margin-top:0}.kitchen-panel input[type=text],.kitchen-panel input[type=number],.kitchen-panel select{border-radius:10px;min-height:44px;font-size:15px}
+.kitchen-panel select{font-size:14px;padding:10px}
+.kitchen-count{font-size:13px;color:#5f685d;margin-top:4px}
+.ingredient-chip{border:0;border-radius:999px;padding:5px 10px;font-size:13px;background:#e6ecbe}
+.avoid .ingredient-chip{background:#f6e3dc;color:#7a2f17}
+.allergy-note{margin:0;font-size:13px;color:#7a2f17;line-height:1.5}
+.kitchen-panel .check{min-height:44px;align-items:center;margin:0}.kitchen-panel .check input{width:20px;height:20px;accent-color:var(--green)}
+.update-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;padding:14px;font-size:16px;min-height:48px}
+#pendingNote{margin:-14px 0 0}
+.picks-col{display:flex;flex-direction:column;gap:22px;min-width:0}
+.taste-box{background:var(--cream);border-radius:18px;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+.taste-box-head{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px}.taste-box-head h2{font:400 24px Georgia,serif;margin:0}
+.link-btn{border:0;background:transparent;color:var(--green);text-decoration:underline;font-size:14px;padding:0;min-height:32px}
+.taste-tags{display:flex;flex-wrap:wrap;gap:8px}.taste-tag{background:#fff;border:0;border-radius:999px;padding:7px 12px;font-size:14px;color:var(--ink);min-height:36px}.taste-tag:hover{background:#f6e3dc;color:#7a2f17}
+.taste-basis{margin:0;font-size:14px;color:#4a3a26;line-height:1.5}
+.occasion-box{border-radius:18px;padding:18px 22px;margin:0}.occasion-head h3{font:400 22px Georgia,serif}
+.picks-head{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px}
+.picks-title{font:400 38px Georgia,serif;letter-spacing:-1px;margin:0 0 4px}#resultCount{font-size:14px;color:#5f685d}
+.picks-col .pick-summary{margin:-8px 0 0;font-size:13px}.picks-col .pick-hint{margin:0}
+#kitchen .cards{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
+.food{background:#fffdf7;border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column}
+.food .food-art{height:150px}
+.food .match{font-size:13px;font-weight:650;padding:6px 10px;border-radius:8px}
+.food-body{padding:18px;display:flex;flex-direction:column;gap:10px;flex-grow:1}
+.food-body h3{margin:0;font-size:19px;line-height:1.3}
+.food-meta{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;color:#5f685d}
+.food-body .icon-tags{margin:0}
+.have-row{display:flex;justify-content:space-between;font-size:13px;margin-top:4px}.have-row span{color:#5f685d}
+.food-body .have-bar{margin:0}.food-body .missing{margin:0}
+.view-btn{margin-top:auto;align-self:flex-start;border:1px solid var(--line);border-radius:10px;padding:11px 16px;background:transparent;color:var(--ink);font-size:14px;min-height:44px}
+.view-btn:hover{background:#f3f0e4}
+.picks-foot{margin:0;font-size:13px;color:#5f685d;line-height:1.6}
+@media(max-width:850px){#kitchen .layout{grid-template-columns:1fr}}
+</style>
+<style>/* Recipe detail as a full page (step 3), replaces the pop-up */
+#details.detail-page{max-width:none;width:auto;padding:0;border:0;background:transparent}
+.detail-page .close{display:inline-flex;align-items:center;min-height:44px;border:0;background:transparent;color:var(--green);font-size:15px;padding:0;margin:-12px 0 14px;text-decoration:underline;float:none}
+.detail-page li{margin:10px 0;line-height:1.6}
+.detail-page .detail-cols{grid-template-columns:1fr 2fr;gap:28px}
+@media(max-width:850px){.detail-page .detail-cols{grid-template-columns:1fr}}
+footer .skip{text-decoration:underline}
+</style>
 </head><body>
-<header><div class="brand">Pantry<span> Pal</span></div><span class="badge">Trained model</span></header><main>
-<section class="hero"><div><small>LESS DECIDING. MORE ENJOYING.</small><h1>Your pantry.<br>Your taste. Your next meal.</h1><p>A little inspiration for busy days. Tell us what you enjoy and what’s in your kitchen, and find something worth cooking.</p><div class="catalog-proof" aria-label="Our recipe dataset"><span><strong>178,265</strong> recipes</span><span><strong>7,993</strong> ingredients</span></div><div class="catalog-caption">A world of recipes. A shortlist that feels like you.</div></div><div class="art" aria-hidden="true">🥘</div></section>
-<nav class="steps" aria-label="Setup progress"><span class="step active" id="step1">01 · Your taste</span><span class="step" id="step2">02 · Your kitchen</span><span class="step" id="step3">03 · Your picks</span></nav>
-<section id="onboarding" class="panel"><h2>What sounds like you?</h2><p class="muted">Rate these five recipes. Don’t know one? Tap “Show another dish” to swap it. Give at least one rating to start.</p><div class="grid" id="tasteGrid"></div><div class="actions"><span id="ratingCount" class="muted" aria-live="polite"></span><button class="primary" id="continue">Build my taste profile →</button></div><p id="onboardingError" role="alert" class="hidden">Please rate at least one recipe first.</p></section>
-<section id="kitchen" class="hidden"><div class="layout"><aside class="panel"><h2>What’s on hand?</h2><div class="field"><label for="pantryPicker-search"><strong>Your pantry ingredients</strong></label><div id="pantryPicker" class="ingredient-picker"></div><small>Choose ingredients you have. Missing items are shown in the results.</small><div class="browse" id="categoryBrowse" hidden><p class="browse-title">Browse by category</p><div class="browse-row"><label><span class="browse-step">1 · Category</span><select id="categorySelect"><option value="">Choose a category…</option></select></label><label><span class="browse-step">2 · Ingredient</span><select id="categoryIngredientSelect" disabled><option value="">Add an ingredient…</option></select></label></div></div></div><div class="field"><label for="requiredPicker-search"><strong>Required ingredients</strong></label><div id="requiredPicker" class="ingredient-picker"></div><small>Recipes must contain every selected ingredient.</small></div><div class="field"><label for="excludedPicker-search"><strong>Ingredients to exclude</strong></label><div id="excludedPicker" class="ingredient-picker"></div><small>Matches dataset ingredient IDs; not a verified allergy checker.</small></div><div class="field-row"><label class="field"><span>Cuisine</span><select id="cuisineSelect"><option value="">Any cuisine</option></select></label><label class="field"><span>Meal</span><select id="courseSelect"><option value="">Any meal</option></select></label></div><label class="field"><span>Cooking time · <output id="timeLabel">60</output> min</span><input id="time" type="range" min="10" max="90" step="5" value="60"></label><label class="field"><span>Maximum calories (optional)</span><input id="calories" type="number" min="1" placeholder="e.g. 600"><small>Uses the calorie value recorded in the dataset.</small></label><div class="note">Equipment filtering, portion scaling and grocery costs are not connected.</div><label class="check"><input id="complete" type="checkbox"> Only recipes with every ingredient on hand</label><button id="recommend" class="primary" style="width:100%">Update my picks →</button><p id="pendingNote" class="hidden">You changed your filters. Update to refresh your picks.</p><button id="edit" class="secondary" style="width:100%;margin-top:10px">Edit taste ratings</button></aside><section><div class="occasion-box" id="occasionBox" hidden><div class="occasion-head"><h3>What’s this meal for?</h3><small class="muted">Pick one and we’ll only show dishes that fit</small></div><div class="occasion-buttons" id="occasionButtons" role="group" aria-label="What’s this meal for?"></div><p class="occasion-note" id="occasionNote" hidden></p></div><div class="actions" style="margin:0 0 20px"><div><div class="shortlist-head"><h2>Your shortlist</h2><label class="sort-by"><span>Sort by</span><select id="sortBy"><option value="match" selected>Best match for you</option><option value="missing">Fewest missing ingredients</option><option value="time">Quickest</option></select></label></div><small id="resultCount" aria-live="polite"></small></div><span class="badge">Matrix factorization</span></div><div class="pick-summary" id="pickSummary"><span class="pick-label">Showing picks for:</span><span class="pick-tags" id="pickTags"></span></div><div class="pick-hint" id="pickHint"><span class="pick-arrow" aria-hidden="true">←</span><span>Add what’s in your kitchen on the left, then press <strong>Update my picks</strong> to refresh this list.</span></div><div class="note">Your ratings fit a temporary user vector against our trained 10-epoch recipe embeddings. Results are ordered by model score after filtering; displayed ratings are clipped to 1–5. Estimates are experimental.</div><div class="cards" id="results" aria-live="polite"></div></section></div></section>
-<footer>Ratings stay in this browser and are sent to the local Python server when you request recommendations. Recipes come from Food.com. <button id="reset" class="skip">Reset local preferences</button></footer></main><dialog id="details"><button class="close" id="close">← Back to your picks</button><div id="detailBody"></div></dialog>
+<header><div class="brand">Pantry<span> Pal</span></div><nav class="steps" aria-label="Setup progress"><span class="step active" id="step1">1 · Your taste</span><span class="step" id="step2">2 · Your kitchen</span><span class="step" id="step3">3 · Your picks</span></nav></header>
+<main>
+<section id="onboarding"><p class="eyebrow">Step 1 of 3 · about 30 seconds</p><h1 class="page-title">Which of these sound good to you?</h1><p class="lead">Rate the dishes you’ve tried, from 1 to 5 stars. Haven’t had one, or want something else? Tap “Show another dish” on any card to swap it. One rating is enough to start.</p><div class="grid" id="tasteGrid"></div><div class="taste-bar"><div><strong id="ratingCount" aria-live="polite"></strong><span id="tasteSummary" class="muted"></span></div><button class="primary" id="continue">Next: your kitchen →</button></div><p id="onboardingError" role="alert" class="hidden">Please rate at least one recipe first.</p></section>
+<section id="kitchen" class="hidden"><div class="layout">
+<aside class="panel kitchen-panel">
+<div><h2 class="side-title">What’s in your kitchen?</h2><p class="side-sub">Type to search, or pick a category and then an ingredient.</p></div>
+<div class="side-block"><label for="pantryPicker-search" class="side-label">Search ingredients</label><div id="pantryPicker" class="ingredient-picker"></div>
+<div class="browse" id="categoryBrowse" hidden><p class="browse-title">Browse by category</p><div class="browse-row"><label><span class="browse-step">1 · Category</span><select id="categorySelect"><option value="">Choose a category…</option></select></label><label><span class="browse-step">2 · Ingredient</span><select id="categoryIngredientSelect" disabled><option value="">Add an ingredient…</option></select></label></div></div>
+<span class="kitchen-count" id="pantryCount">In your kitchen · 0 selected</span><div id="pantryChips"></div></div>
+<div class="side-block bordered"><label for="requiredPicker-search" class="side-label">Must include</label><div id="requiredPicker" class="ingredient-picker"></div>
+<label for="excludedPicker-search" class="side-label avoid-label">Avoid</label><div id="excludedPicker" class="ingredient-picker avoid"></div>
+<p class="allergy-note">Not an allergy checker. Always check the full ingredient list.</p></div>
+<div class="side-block bordered"><div class="field-row">
+<label class="side-field"><span class="side-label">Cuisine</span><select id="cuisineSelect"><option value="">Any cuisine</option></select></label>
+<label class="side-field"><span class="side-label">Meal</span><select id="courseSelect"><option value="">Any meal</option></select></label></div></div>
+<div class="side-block bordered">
+<label class="side-field"><span class="side-label">Ready in · up to <output id="timeLabel">60</output> min</span><input id="time" type="range" min="10" max="90" step="5" value="60"></label>
+<label class="side-field"><span class="side-label">Max calories per serving (optional)</span><input id="calories" type="number" min="1" placeholder="600"></label>
+<label class="check"><input id="complete" type="checkbox"> Only recipes I can make right now</label></div>
+<button id="recommend" class="primary update-btn">Update my picks</button>
+<p id="pendingNote" class="hidden">You changed your filters. Update to refresh your picks.</p>
+</aside>
+<section class="picks-col">
+<div class="taste-box"><div class="taste-box-head"><h2>Your taste, as we read it</h2><button type="button" id="edit" class="link-btn">Edit my ratings</button></div>
+<div class="taste-tags" id="tasteTags"></div><p class="taste-basis" id="tasteBasis"></p></div>
+<div class="occasion-box" id="occasionBox" hidden><div class="occasion-head"><h3>What’s this meal for?</h3><small class="muted">Pick one and we’ll only show dishes that fit</small></div><div class="occasion-buttons" id="occasionButtons" role="group" aria-label="What’s this meal for?"></div><p class="occasion-note" id="occasionNote" hidden></p></div>
+<div class="picks-head"><div><h1 class="picks-title">Your top picks</h1><small id="resultCount" aria-live="polite"></small></div>
+<label class="sort-by"><span>Sort by</span><select id="sortBy"><option value="match" selected>Best match for you</option><option value="missing">Fewest missing ingredients</option><option value="time">Quickest</option></select></label></div>
+<div class="pick-summary" id="pickSummary"><span class="pick-label">Showing picks for:</span><span class="pick-tags" id="pickTags"></span></div>
+<div class="pick-hint" id="pickHint"><span class="pick-arrow" aria-hidden="true">←</span><span>Add what’s in your kitchen on the left, then press <strong>Update my picks</strong> to refresh this list.</span></div>
+<div class="cards" id="results" aria-live="polite"></div>
+<p class="picks-foot">Match is based on people with similar taste to yours. Calories and times come from Food.com recipe data.</p>
+</section>
+</div></section>
+<section id="details" class="hidden detail-page"><button class="close" id="close">← Back to your picks</button><div id="detailBody"></div></section>
+<footer>Recipes come from Food.com. <button id="reset" class="skip">Reset</button></footer></main>
 <script src="/app.js" defer></script></body></html>

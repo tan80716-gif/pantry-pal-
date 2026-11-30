@@ -107,6 +107,10 @@ OCCASION_BOOSTS = {
 }
 BOOST_PER_CATEGORY = 0.05
 BOOST_MAX_CATEGORIES = 3
+# "Your taste" tags the user removed (cuisine or course values, e.g. 'italian', 'main').
+# Each removed tag a recipe has lowers its ranking score by TAG_PENALTY. Like the bonus above,
+# this only re-orders the model's results; it never removes recipes or changes the model.
+TAG_PENALTY = 0.1
 
 
 # "What's this meal for?" options, in display order. Each rule gets one recipe row (a dict).
@@ -370,6 +374,7 @@ class RecipeRecommender:
             raise ValueError('An ingredient cannot be both required and excluded.')
         wanted_cuisines = self.label_selection(payload, 'cuisines')
         wanted_courses = self.label_selection(payload, 'courses')
+        removed_tags = self.label_selection(payload, 'removed_tags')
         occasion = payload.get('occasion')
         if occasion in (None, ''):
             occasion = None
@@ -405,6 +410,9 @@ class RecipeRecommender:
         if occasion:
             candidates = candidates.loc[
                 candidates.occasions.map(lambda keys: occasion in keys)].copy()
+        if candidates.empty:
+            # Nothing fits the filters: the page shows its no-results screen.
+            return {'recipes': [], 'matched': 0}
         ids = candidates.i.to_numpy(dtype=np.int64)
         k = self.Q.shape[1]
         candidates['score'] = (self.global_mean + self.recipe_bias[ids] + parameters[-1]
@@ -416,7 +424,13 @@ class RecipeRecommender:
         candidates['boost'] = candidates.categories.map(
             lambda labels: BOOST_PER_CATEGORY * min(len(labels & boost_categories),
                                                     BOOST_MAX_CATEGORIES))
-        candidates['rank_score'] = candidates.score + candidates.boost
+        candidates['penalty'] = 0.0
+        if removed_tags:
+            candidates['penalty'] = [
+                TAG_PENALTY * len(removed_tags & (set(cuisines) | set(courses)))
+                for cuisines, courses in zip(candidates.cuisines, candidates.courses)]
+        candidates['rank_score'] = (candidates.score + candidates.boost.astype(float)
+                                    - candidates.penalty.astype(float))
         results = []
         for _, row in candidates.nlargest(10, 'rank_score').iterrows():
             result = self.serialize(row)
