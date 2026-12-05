@@ -79,3 +79,6 @@
 - Must include / Avoid（都是選填）：可以打字，也可以先選類別再選食材。
 - 卡片改成顯示食材數量和預覽；食譜頁複製全部食材；排序新增「Fewest ingredients」。
 - 食譜步驟顯示時每句開頭大寫（只改顯示，資料不變）。
+- Vegetarian / Vegan：`MEAT_WORDS` 補上海鮮和其他肉類（tuna、salmon、crab、clam、steak、lamb、duck、chorizo…）。只改篩選規則，模型沒動。
+- 飲食標籤全面檢查（12/4）：Vegetarian 另外排除隱藏的動物性食材（伍斯特醬、牛油、清湯、柴魚高湯、蛤蜊汁、單寫 roast，以及沒寫是蔬菜的 stock/broth/bouillon）；Vegan 另外排除蜂蜜、美乃滋、棉花糖、牛奶／白／半甜巧克力、焦糖、奶油糖、奶酒、奶油濃湯、蛋麵，以及單純的 milk/cream/butter/cheese/egg（花生醬、椰奶、純素美乃滋等植物性版本不受影響）；Meat lovers 也算入分類檔漏掉的肉（spam、雞肝、罐頭鮪魚、鯷魚、牛肉餛飩），但高湯、肉汁、豬油不算。沒有任何一道菜同時是 Meat lovers 和 Vegetarian/Vegan。只改篩選規則，模型沒動。
+- 其他標籤檢查（12/4）：Quick & easy 排除時間為 0 的菜（資料缺漏）；Nutritious 改成 100–700 大卡的一餐（不含飲料、醬料、酒類）；Special occasion 排除飲料和醬料；14 道非食物的「食譜」（清潔劑、黏土、寵物零食、香氛包）不會被推薦。網頁上時間為 0 的菜顯示「Time not listed」。只改篩選規則，模型沒動。

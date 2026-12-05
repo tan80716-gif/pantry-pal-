@@ -173,6 +173,8 @@ function labelize(value) {
   if (value === 'soup_stew') return 'Soup & Stew';
   return String(value).split('_').map(word => word === 'us' ? 'US' : word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
+// A few recipes have 0 minutes in the data: show that the time is missing, not "0 min".
+const minutesText = recipe => recipe.minutes > 0 ? `${recipe.minutes} min` : 'Time not listed';
 function courseImage(recipe) {
   return recipe.courses && recipe.courses.length ? `images/${recipe.courses[0]}.png` : 'images/unclassified.png';
 }
@@ -214,7 +216,7 @@ function renderTaste() {
   const canSwap = allRecipes.some(recipe => !shownIds.has(recipe.i));
   $('tasteGrid').innerHTML = menu.map((recipe, position) => {
     const rating = state.ratings[recipe.i] || 0;
-    const meta = [`${recipe.minutes} min`, mainCuisine(recipe), (recipe.courses || [])[0]]
+    const meta = [minutesText(recipe), mainCuisine(recipe), (recipe.courses || [])[0]]
       .filter(Boolean).map((v, k) => k ? labelize(v) : v).join(' · ');
     return `<article class="taste">
     ${courseImgHTML(recipe, 'taste-img')}
@@ -360,7 +362,7 @@ function iconTagsHTML(recipe) {
     // Bonus categories for the chosen "What's this meal for?" option (e.g. "Has vegetables"), at most 3.
     ...(recipe.boost_categories || []).slice(0, 3).map(value =>
       `<span class="icon-tag yes">${ICON_CHECK}Has ${escapeHTML(BOOST_LABELS[value] || labelize(value).toLowerCase())}</span>`),
-    `<span class="icon-tag time">${ICON_CLOCK}${escapeHTML(recipe.minutes)} min</span>`
+    `<span class="icon-tag time">${ICON_CLOCK}${escapeHTML(minutesText(recipe))}</span>`
   ].join('');
 }
 // Small cuisine / course tags for result cards (first of each, if any).
@@ -383,7 +385,7 @@ function renderResults() {
       const total = recipe.ingredient_count;
       const preview = recipe.ingredients.slice(0, 6).join(', ') + (recipe.ingredients.length > 6 ? '…' : '');
       const pantryInfo = `<p class="ing-count"><strong>${total} ingredient${total === 1 ? '' : 's'}</strong> · ${escapeHTML(preview)}</p>`;
-      const meta = [`${recipe.minutes} min`, recipe.calories === null ? '' : `${Math.round(recipe.calories)} kcal`,
+      const meta = [minutesText(recipe), recipe.calories === null ? '' : `${Math.round(recipe.calories)} kcal`,
         mainCuisine(recipe) ? labelize(mainCuisine(recipe)) : ''].filter(Boolean).map(t => `<span>${escapeHTML(t)}</span>`).join('');
       return `<article class="food">
       <div class="food-art">${courseImgHTML(recipe, '')}${matchBadge(recipe)}</div><div class="food-body">
@@ -434,7 +436,7 @@ function showDetail(id) {
   const ingredientItems = recipe.ingredients.map(item => `<li><span>${escapeHTML(item)}</span></li>`).join('');
   const copyButton = `<button class="secondary copy-list" data-copy="${recipe.id}">Copy ingredient list</button>`;
   const kind = [mainCuisine(recipe), (recipe.courses || [])[0]].filter(Boolean).map(labelize).join(' · ');
-  const meta = [`${recipe.minutes} min`,
+  const meta = [minutesText(recipe),
     recipe.calories === null ? 'Calories unavailable' : `${Math.round(recipe.calories)} kcal per serving`,
     ...(kind ? [kind] : [])].map(text => `<span>${escapeHTML(text)}</span>`).join('');
   const verdict = state.feedback[id];

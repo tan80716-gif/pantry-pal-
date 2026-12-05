@@ -74,12 +74,104 @@ NON_VEGAN_CATEGORIES = MEAT_CATEGORIES | {'eggs', 'yogurt_cultured_dairy', 'butt
                                           'milk_cream', 'cheese'}
 # Ingredient words that mean a dish is not vegetarian even when the category file misses it
 # (e.g. "chicken broth" is filed under stocks_broths, "fish sauce" under sauces).
-MEAT_WORDS = re.compile(r'\b(chicken|beef|pork|ham|bacon|turkey|sausages?|anchov\w*|fish|shrimp'
-                        r'|gelatin|lard|prosciutto|pepperoni|salami)\b')
+MEAT_WORDS = re.compile(r'\b(chicken|beef|pork|ham|bacon|turkey|sausages?|anchov\w*|fish|shrimps?'
+                        r'|gelatin|lard|prosciutto|pepperoni|salami|tuna|salmon|crab|lobsters?|clams?'
+                        r'|oysters?|scallops?|mussels?|squid|octopus|sardines?|cod|tilapia|halibut|trout'
+                        r'|prawns?|crawfish|steaks?|lamb|veal|venison|duck|chorizo|pancetta|meatballs?'
+                        r'|hot dogs?|bratwursts?|kielbasa|spam|ground meat|mince)\b')
 
 
 def has_meat_words(ingredients):
     return any(MEAT_WORDS.search(str(item).lower()) for item in ingredients)
+
+
+# Food.com also holds a few non-food "recipes" (cleaners, play dough, pet treats, potpourri).
+# They are never recommended. (Matched on the recipe name; "Polish" cuisine is not affected.)
+NON_FOOD_NAME = re.compile(
+    r'\b(all[- ]purpose cleaner|bathroom cleaner|floor cleaner|glass cleaner|window cleaner|cleaning'
+    r'|detergent|play ?dough|playdough|soap|shampoo|potpourri|non[- ]food|dog treats?|dog biscuits?'
+    r'|dog food|cat treats?|cat food|bath bombs?|bath salts?|lip balm|body scrub|soft scrub'
+    r'|air freshener|bubble solution|finger paint)\b')
+NON_FOOD_EXCEPTIONS = re.compile(r'\bpasta potpourri\b|\bhuman cat food\b')  # real dishes with joke names
+
+
+def is_non_food_name(name):
+    text = str(name).lower()
+    return bool(NON_FOOD_NAME.search(text)) and not NON_FOOD_EXCEPTIONS.search(text)
+
+
+NOT_A_MEAL_COURSES = {'drink', 'condiment'}
+
+
+def first_course(r):
+    return r['courses'][0] if len(r['courses']) else ''
+
+
+# "Meat lovers" also counts meat the category file misses (spam, chicken liver, canned tuna,
+# anchovies, beef ravioli...), but not flavourings: broth, stock, gravy, drippings, lard, sauces.
+FLAVOURING_WORDS = re.compile(r'\b(broth|stock|bouillon|sauce|gelatin|seasoning|soup|flavou?red|flavou?r|base'
+                              r'|paste|granules?|bits|imitation|vegetarian|vegan|meatless|substitute'
+                              r'|drippings|gravy|consomm\w*|ramen|buns?|crackers|rice-a-roni|demi-glace|lard)\b')
+
+
+def has_main_meat_words(ingredients):
+    for item in ingredients:
+        text = str(item).lower()
+        if MEAT_WORDS.search(text) and not FLAVOURING_WORDS.search(text):
+            return True
+    return False
+
+
+# Not vegetarian though rarely filed as meat: Worcestershire (anchovies), suet, consomme, dashi
+# (bonito), Clamato (clam), a plain "roast"; and stock / broth / bouillon that does not say it is
+# vegetable-based (recipes usually mean chicken or beef). "vegetarian/vegan ..." versions are fine.
+HIDDEN_ANIMAL_WORDS = re.compile(r'\b(worcestershire|suet|consomm\w*|dashi|bonito|katsuobushi|clamato'
+                                 r'|roast|fish sauce|oyster sauce)\b')
+UNNAMED_STOCK = re.compile(r'\b(stock|broth|bouillon)\b')
+PLANT_STOCK = re.compile(r'\b(vegetable|veggie|vegetarian|vegan|mushroom|miso|kombu|seaweed|no-chicken)\b')
+
+
+def has_hidden_animal_words(ingredients):
+    for item in ingredients:
+        text = str(item).lower()
+        if re.search(r'\b(vegetarian|vegan|meatless)\b', text):
+            continue
+        if HIDDEN_ANIMAL_WORDS.search(text):
+            return True
+        if UNNAMED_STOCK.search(text) and not PLANT_STOCK.search(text):
+            return True
+    return False
+
+
+# Not vegan though often filed under other categories: honey, mayonnaise (egg), marshmallows
+# (gelatin), milk/white chocolate and chips, caramel, butterscotch, cream liqueurs, creamed soups,
+# egg noodles, and any plain milk / cream / butter / cheese / egg. Plant versions are removed first.
+PLANT_ALTERNATIVES = re.compile(
+    r'\b(vegan|dairy-free|non-dairy|nondairy|plant-based)\b[\w -]*'
+    r'|\b(coconut|almond|soy|oat|rice|cashew|hemp)\s+(milk|cream|butter|cheese|yogurt|creamer)'
+    r'|\b(peanut|almond|cashew|apple|sunflower|cocoa|shea|seed|nut|pumpkin|sesame)\s+butter'
+    r'|\bbutter\s+(beans?|lettuce|bean)|\bcream of tartar|\bcream-style corn|\bcreamed corn')
+NON_VEGAN_WORDS = re.compile(
+    r'\b(honey|mayonnaise|mayo|marshmallows?|caramels?|butterscotch|white chocolate|milk chocolate'
+    r'|chocolate chips?|chocolate chunks?|nutella|irish cream|baileys|egg noodles?|eggs?|ghee|whey'
+    r'|casein|custard|meringue|buttermilk|cheeses?|milk|cream|butter|yogurt|yoghurt|gelatin)\b'
+    r'|\bcream of (mushroom|chicken|celery|potato) soup')
+
+
+# Chocolate that usually holds milk or butter: semisweet, plain "chocolate", syrups, frosting, M&M's, drink mixes.
+# (Dark, bittersweet and unsweetened chocolate and cocoa are usually dairy-free and stay allowed.)
+NON_VEGAN_CHOCOLATE = re.compile(r'\bsemi-?sweet\b|m&m|\bfrosting\b|\bdrink mix\b|\bchocolate syrup\b|^chocolate$')
+
+
+def has_non_vegan_words(ingredients):
+    for item in ingredients:
+        text = str(item).lower().strip()
+        if re.search(r'\b(vegan|dairy-free|non-dairy|nondairy|plant-based)\b', text):
+            continue
+        text = PLANT_ALTERNATIVES.sub(' ', text).strip()
+        if NON_VEGAN_WORDS.search(text) or NON_VEGAN_CHOCOLATE.search(text):
+            return True
+    return False
 
 
 HOLIDAY_PATTERN = re.compile(r'\b(christmas|xmas|thanksgiving|halloween|easter|valentine|new years?'
@@ -117,26 +209,34 @@ TAG_PENALTY = 0.1
 OCCASIONS = {
     'quick': {'label': 'Quick & easy',
               'description': 'Ready in 30 minutes or less, with few steps and ingredients.',
-              'rule': lambda r: (r['minutes'] <= 30 and r['n_steps'] <= 10
+              'rule': lambda r: (0 < r['minutes'] <= 30 and r['n_steps'] <= 10
                                  and r['n_ingredients'] <= 15
                                  and not {'main', 'lunch'}.isdisjoint(r['courses']))},
     'meat': {'label': 'Meat lovers',
              'description': 'Dishes built around beef, pork, poultry, lamb, fish or shellfish.',
-             'rule': lambda r: not MEAT_CATEGORIES.isdisjoint(r['categories'])},
+             'rule': lambda r: (not MEAT_CATEGORIES.isdisjoint(r['categories'])
+                                or has_main_meat_words(r['ingredients']))},
     'vegetarian': {'label': 'Vegetarian',
                    'description': 'No meat, poultry, fish or shellfish.',
                    'rule': lambda r: (MEAT_CATEGORIES.isdisjoint(r['categories'])
-                                     and not has_meat_words(r['ingredients']))},
+                                     and not has_meat_words(r['ingredients'])
+                                     and not has_hidden_animal_words(r['ingredients']))},
     'vegan': {'label': 'Vegan',
               'description': 'No meat, fish, eggs or dairy.',
               'rule': lambda r: (NON_VEGAN_CATEGORIES.isdisjoint(r['categories'])
-                                and not has_meat_words(r['ingredients']))},
+                                and not has_meat_words(r['ingredients'])
+                                and not has_hidden_animal_words(r['ingredients'])
+                                and not has_non_vegan_words(r['ingredients']))},
     'nutritious': {'label': 'Nutritious',
-                   'description': 'Lighter dishes: up to 700 calories, with moderate fat and sugar.',
-                   'rule': lambda r: is_nutritious(r['nutrition_values'])},
+                   'description': 'Lighter meals: 100 to 700 calories, with moderate fat and sugar.',
+                   'rule': lambda r: (is_nutritious(r['nutrition_values'])
+                                      and len(r['nutrition_values']) > 0 and r['nutrition_values'][0] >= 100
+                                      and first_course(r) not in NOT_A_MEAL_COURSES
+                                      and 'alcohol' not in r['categories'])},
     'special': {'label': 'Special occasion',
                 'description': 'Bigger dishes worth the extra time for a celebration.',
-                'rule': lambda r: r['minutes'] >= 60 and r['n_steps'] >= 10},
+                'rule': lambda r: (r['minutes'] >= 60 and r['n_steps'] >= 10
+                                   and first_course(r) not in NOT_A_MEAL_COURSES)},
     'dessert': {'label': 'Dessert',
                 'description': 'Sweet treats and desserts.',
                 'rule': lambda r: 'dessert' in r['courses']},
@@ -407,6 +507,7 @@ class RecipeRecommender:
         candidates['ingredient_count'] = candidates.ingredient_ids.map(len)
         if payload.get('complete'):
             candidates = candidates.loc[candidates.missing.map(len).eq(0)].copy()
+        candidates = candidates.loc[~candidates.name.map(is_non_food_name)].copy()  # cleaners, pet food...
         if occasion:
             candidates = candidates.loc[
                 candidates.occasions.map(lambda keys: occasion in keys)].copy()
