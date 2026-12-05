@@ -72,3 +72,10 @@
 1. 先備份你原本的檔案。
 2. 把 `recommendation_server.py`、`app.js`、`index.html` 和 `images/` 資料夾複製到專案根目錄（`dataset` 連結和 `model/` 不用動）。
 3. 執行 `python3 recommendation_server.py`，打開 http://127.0.0.1:8000。
+
+## 12/4 更新（只改前端）
+- 網站改名 **Dishcovery**，加上小圖示（images/logo.png）。
+- 拿掉「家裡有的食材」和「Only recipes I can make right now」。網頁改送 `pantry_ids: []`、`complete: false`，後端本來就接受，所以**後端和模型都沒改**。
+- Must include / Avoid（都是選填）：可以打字，也可以先選類別再選食材。
+- 卡片改成顯示食材數量和預覽；食譜頁複製全部食材；排序新增「Fewest ingredients」。
+- 食譜步驟顯示時每句開頭大寫（只改顯示，資料不變）。

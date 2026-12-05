@@ -1,4 +1,4 @@
-# Pantry Pal
+# Dishcovery (formerly Pantry Pal)
 
 A recipe recommender for BUS AN 517 (Final Project / Demo Day).
 Users rate a few dishes, tell us what's in their kitchen, and a matrix factorization model recommends recipes.

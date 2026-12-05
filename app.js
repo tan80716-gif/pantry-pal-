@@ -130,17 +130,13 @@ class IngredientPicker {
 }
 
 const ingredientPickers = {
-  pantry: new IngredientPicker('pantryPicker', 'Pantry ingredients'),
   required: new IngredientPicker('requiredPicker', 'Required ingredients'),
   excluded: new IngredientPicker('excludedPicker', 'Excluded ingredients'),
 };
 
-// Design v3: placeholders, pantry chips shown under "In your kitchen · N selected".
-ingredientPickers.pantry.input.placeholder = 'garlic, rice, spinach…';
+// 12/4: no "what's in your kitchen" list any more; only Must include and Avoid.
 ingredientPickers.required.input.placeholder = 'Type an ingredient…';
 ingredientPickers.excluded.input.placeholder = 'Type an ingredient…';
-$('pantryChips').replaceWith(ingredientPickers.pantry.chips);
-ingredientPickers.pantry.chips.classList.add('pantry-chips');
 
 // "Your taste, as we read it": tags from the dishes rated 4–5 stars (or all rated dishes).
 // Tags are cuisine / course values. Removing one (×) sends removed_tags so the server ranks
@@ -178,13 +174,13 @@ function labelize(value) {
   return String(value).split('_').map(word => word === 'us' ? 'US' : word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 function courseImage(recipe) {
-  return recipe.courses && recipe.courses.length ? `images/${recipe.courses[0]}.jpg` : 'images/unclassified.jpg';
+  return recipe.courses && recipe.courses.length ? `images/${recipe.courses[0]}.png` : 'images/unclassified.png';
 }
-// Image failed -> try unclassified.jpg once; if that fails too, remove the image (the wheat background stays).
+// Image failed -> try unclassified.png once; if that fails too, remove the image (the wheat background stays).
 function imgFallback(img) {
   if (img.dataset.fallback) { img.remove(); return; }
   img.dataset.fallback = '1';
-  img.src = 'images/unclassified.jpg';
+  img.src = 'images/unclassified.png';
 }
 function courseImgHTML(recipe, className) {
   const alt = recipe.courses && recipe.courses.length ? `${labelize(recipe.courses[0])} dish illustration` : 'Dish illustration';
@@ -272,7 +268,6 @@ $('edit').onclick = () => {
 };
 $('time').oninput = () => { $('timeLabel').textContent = $('time').value; markPending(); };
 $('calories').oninput = markPending;
-$('complete').onchange = markPending;
 $('cuisineSelect').onchange = markPending;
 $('courseSelect').onchange = markPending;
 function markPending() {
@@ -309,9 +304,9 @@ async function recommend(fromButton = false) {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ratings: state.ratings, max_minutes: Number($('time').value),
         max_calories: calories ? Number(calories) : null,
-        pantry_ids: ingredientPickers.pantry.ids(),
+        pantry_ids: [],
         required_ids: ingredientPickers.required.ids(),
-        excluded_ids: ingredientPickers.excluded.ids(), complete: $('complete').checked,
+        excluded_ids: ingredientPickers.excluded.ids(), complete: false,
         ...(cuisine ? {cuisines: [cuisine]} : {}),
         ...(course ? {courses: [course]} : {}),
         ...(selectedOccasion ? {occasion: selectedOccasion} : {}),
@@ -327,16 +322,17 @@ async function recommend(fromButton = false) {
     $('step3').classList.toggle('active', showPicks);
     $('step2').classList.toggle('done', showPicks);
     $('resultCount').textContent = current.length
-      ? `Top ${current.length} of ${result.matched.toLocaleString()} recipes that fit your kitchen and filters`
-      : '0 recipes fit your kitchen and filters';
+      ? `Top ${current.length} of ${result.matched.toLocaleString()} recipes that fit your filters`
+      : '0 recipes fit your filters';
     const occasionLabel = (occasionOptions.find(item => item.value === selectedOccasion) || {}).label || '';
-    shown = {requiredNames, excludedNames, hasPantry: ingredientPickers.pantry.ids().length > 0,
+    shown = {requiredNames, excludedNames, hasPantry: false,
       minutes: Number($('time').value), calories,
       cuisineLabel: cuisine ? $('cuisineSelect').selectedOptions[0].textContent : '',
       courseLabel: course ? $('courseSelect').selectedOptions[0].textContent : '',
-      occasionLabel, complete: $('complete').checked};
+      occasionLabel, complete: false};
     // Hint only while the kitchen is empty (it tells people to add ingredients first).
-    $('pickHint').classList.toggle('hidden', current.length === 0 || shown.hasPantry);
+    // Hint only until the person sets an ingredient (it tells them the left side is there).
+    $('pickHint').classList.toggle('hidden', current.length === 0 || requiredNames.length > 0 || excludedNames.length > 0);
     renderResults();
     // No-results screen (design page 4): no sort, summary chips or footnote.
     const none = current.length === 0;
@@ -381,17 +377,12 @@ function matchBadge(recipe, extraClass = '') {
 function renderResults() {
   const sortBy = $('sortBy').value;
   const sorted = [...current];
-  if (sortBy === 'missing') sorted.sort((a, b) => a.missing.length - b.missing.length);
+  if (sortBy === 'fewest') sorted.sort((a, b) => a.ingredient_count - b.ingredient_count);
   if (sortBy === 'time') sorted.sort((a, b) => a.minutes - b.minutes);
   $('results').innerHTML = current.length ? sorted.map(recipe => {
       const total = recipe.ingredient_count;
-      const have = total - recipe.missing.length;
-      const percent = total ? Math.round(have / total * 100) : 0;
-      const pantryInfo = shown.hasPantry
-        ? `<div class="have-row"><strong>You have ${have} of ${total}</strong><span>ingredients</span></div>
-      <div class="have-bar" aria-hidden="true"><span style="width:${percent}%"></span></div>
-      ${recipe.missing.length ? `<p class="missing">Missing: ${recipe.missing.map(escapeHTML).join(', ')}</p>` : '<p class="missing" style="color:var(--green)">You have everything you need.</p>'}`
-        : `<p class="reason muted">Add what’s in your kitchen to see what you still need.</p>`;
+      const preview = recipe.ingredients.slice(0, 6).join(', ') + (recipe.ingredients.length > 6 ? '…' : '');
+      const pantryInfo = `<p class="ing-count"><strong>${total} ingredient${total === 1 ? '' : 's'}</strong> · ${escapeHTML(preview)}</p>`;
       const meta = [`${recipe.minutes} min`, recipe.calories === null ? '' : `${Math.round(recipe.calories)} kcal`,
         mainCuisine(recipe) ? labelize(mainCuisine(recipe)) : ''].filter(Boolean).map(t => `<span>${escapeHTML(t)}</span>`).join('');
       return `<article class="food">
@@ -414,12 +405,10 @@ function noResultsHTML() {
     `under ${shown.minutes} minutes`,
     ...(shown.calories ? [`under ${shown.calories} kcal`] : []),
     ...[shown.cuisineLabel, shown.courseLabel, shown.occasionLabel].filter(Boolean),
-    ...(shown.complete ? ['only recipes I can make right now'] : [])
   ].map(escapeHTML).join(', ');
   const tips = [];
   if (shown.requiredNames.length) tips.push('<strong>Remove a must-include ingredient.</strong> Fewer musts means more recipes fit.');
   if (shown.minutes < 90) tips.push('<strong>Allow more cooking time.</strong> Move the slider to the right.');
-  if (shown.complete) tips.push('<strong>Add more of what’s in your kitchen,</strong> or uncheck “Only recipes I can make right now”.');
   if (shown.excludedNames.length) tips.push('<strong>Remove an ingredient from Avoid.</strong>');
   if (shown.calories) tips.push('<strong>Raise or clear the calorie limit.</strong>');
   if (shown.cuisineLabel || shown.courseLabel || shown.occasionLabel) tips.push('<strong>Pick another option</strong> under “What’s this meal for?”, or choose any cuisine or meal.');
@@ -434,22 +423,16 @@ $('results').onclick = event => {
   const button = event.target.closest('[data-detail]');
   if (button) showDetail(Number(button.dataset.detail));
 };
+// Steps in the data are lower case: capitalise the first letter of each sentence (display only).
+function sentenceCase(text) {
+  return String(text).trim().replace(/(^|[.!?]\s+)([a-z])/g, (match, before, letter) => before + letter.toUpperCase());
+}
 function showDetail(id) {
   const recipe = current.find(item => item.id === id);
   if (!recipe) return;
-  const missingLower = recipe.missing.map(name => name.toLowerCase());
   const total = recipe.ingredient_count;
-  const have = total - recipe.missing.length;
-  const ingredientItems = recipe.ingredients.map(item => {
-    const text = item.toLowerCase();
-    const isMissing = missingLower.some(name => text.includes(name));
-    const mark = !shown.hasPantry ? ''
-      : isMissing ? '<span class="ing-icon need" aria-label="Missing">+</span>'
-      : '<span class="ing-icon got" aria-label="You have this">✓</span>';
-    return `<li>${mark}<span>${escapeHTML(item)}</span></li>`;
-  }).join('');
-  const copyButton = shown.hasPantry && recipe.missing.length
-    ? `<button class="secondary copy-list" data-copy="${recipe.id}">Copy shopping list (${recipe.missing.length} item${recipe.missing.length === 1 ? '' : 's'})</button>` : '';
+  const ingredientItems = recipe.ingredients.map(item => `<li><span>${escapeHTML(item)}</span></li>`).join('');
+  const copyButton = `<button class="secondary copy-list" data-copy="${recipe.id}">Copy ingredient list</button>`;
   const kind = [mainCuisine(recipe), (recipe.courses || [])[0]].filter(Boolean).map(labelize).join(' · ');
   const meta = [`${recipe.minutes} min`,
     recipe.calories === null ? 'Calories unavailable' : `${Math.round(recipe.calories)} kcal per serving`,
@@ -463,11 +446,11 @@ function showDetail(id) {
     <p class="detail-meta">${meta}</p>
     <div class="fit-box"><h3>Why it fits you</h3><div class="icon-tags">${iconTagsHTML(recipe)}</div></div></div></div>
     <div class="detail-cols">
-      <section><div class="col-head"><h3>Ingredients</h3>${shown.hasPantry ? `<small class="muted">You have ${have} of ${total}</small>` : ''}</div>
-        <ul class="ing-list${shown.hasPantry ? ' marked' : ''}">${ingredientItems}</ul>
+      <section><div class="col-head"><h3>Ingredients</h3><small class="muted">${total} ingredient${total === 1 ? '' : 's'}</small></div>
+        <ul class="ing-list marked dots">${ingredientItems}</ul>
         ${copyButton}
         <p class="allergy">Allergies? This list comes from recipe data and may miss hidden ingredients. Always check labels.</p></section>
-      <section><h3>Steps</h3><ol class="step-list">${recipe.steps.map((step, index) => `<li><span class="step-num" aria-hidden="true">${index + 1}</span><span>${escapeHTML(step)}</span></li>`).join('')}</ol>
+      <section><h3>Steps</h3><ol class="step-list">${recipe.steps.map((step, index) => `<li><span class="step-num" aria-hidden="true">${index + 1}</span><span>${escapeHTML(sentenceCase(step))}</span></li>`).join('')}</ol>
         <div class="good-pick"><span>Was this a good pick for you?</span>
           <div class="good-pick-buttons">
             <button type="button" class="pick-yes" data-feedback="${id}" data-value="yes" aria-pressed="${verdict === 'yes'}">Yes, more like this</button>
@@ -490,7 +473,7 @@ $('detailBody').onclick = event => {
     const recipe = current.find(item => item.id === Number(copy.dataset.copy));
     if (!recipe) return;
     const label = copy.textContent;
-    navigator.clipboard.writeText(recipe.missing.join('\n'))
+    navigator.clipboard.writeText(recipe.ingredients.join('\n'))
       .then(() => { copy.textContent = 'Copied!'; })
       .catch(() => { copy.textContent = 'Copy failed. Please try again.'; })
       .finally(() => setTimeout(() => { copy.textContent = label; }, 2000));
@@ -515,7 +498,7 @@ $('reset').onclick = () => {
   state = {ratings: {}, feedback: {}}; save();
   Object.values(ingredientPickers).forEach(picker => picker.clear());
   $('calories').value = '';
-  $('complete').checked = false; $('time').value = '60'; $('timeLabel').textContent = '60';
+  $('time').value = '60'; $('timeLabel').textContent = '60';
   $('cuisineSelect').value = ''; $('courseSelect').value = '';
   selectedOccasion = ''; renderOccasions();
   $('onboardingError').classList.add('hidden');
@@ -540,49 +523,53 @@ $('occasionButtons').onclick = event => {
   recommend(true); // update picks right away (also applies any other filters already changed)
 };
 
-// "Browse by category": pick a category, then an ingredient -> added to the pantry picker.
+// "or pick from a category" under Must include (req) and Avoid (exc): category, then ingredient.
 let ingredientCategories = [];
+const browsers = [['req', 'required', 'excluded'], ['exc', 'excluded', 'required']];
 function renderCategoryIngredients() {
-  const select = $('categoryIngredientSelect');
-  const category = ingredientCategories.find(item => item.value === $('categorySelect').value);
-  select.innerHTML = '<option value="">Add an ingredient…</option>';
-  select.disabled = !category;
-  if (!category) return;
-  const owned = ingredientPickers.pantry.selected;
-  category.ingredients.forEach(item => {
-    const option = document.createElement('option');
-    option.value = String(item.id);
-    option.textContent = owned.has(item.id) ? `${item.name} ✓` : item.name;
-    option.disabled = owned.has(item.id);
-    select.append(option);
+  browsers.forEach(([prefix, mine, other]) => {
+    const select = $(prefix + 'Ingredient');
+    const category = ingredientCategories.find(item => item.value === $(prefix + 'Category').value);
+    select.innerHTML = '<option value="">Add an ingredient…</option>';
+    select.disabled = !category;
+    if (!category) return;
+    const chosen = ingredientPickers[mine].selected, blocked = ingredientPickers[other].selected;
+    category.ingredients.forEach(item => {
+      const option = document.createElement('option');
+      option.value = String(item.id);
+      // already in this list: ✓; in the other list (can't be both): disabled too
+      option.textContent = chosen.has(item.id) ? `${item.name} ✓` : item.name;
+      option.disabled = chosen.has(item.id) || blocked.has(item.id);
+      select.append(option);
+    });
   });
 }
-$('categorySelect').onchange = renderCategoryIngredients;
-$('categoryIngredientSelect').onchange = () => {
-  const value = $('categoryIngredientSelect').value;
-  if (value === '') return;
-  const category = ingredientCategories.find(item => item.value === $('categorySelect').value);
-  const item = category && category.ingredients.find(ingredient => ingredient.id === Number(value));
-  if (item) ingredientPickers.pantry.add(item, false);  // re-renders this list (✓) and resets it
-};
-// Refresh the ✓ marks whenever pantry chips change (added by search, removed with ×, reset).
-ingredientPickers.pantry.onChange = () => {
-  $('pantryCount').textContent = `In your kitchen · ${ingredientPickers.pantry.selected.size} selected`;
-  renderCategoryIngredients();
-};
+browsers.forEach(([prefix, mine]) => {
+  $(prefix + 'Category').onchange = renderCategoryIngredients;
+  $(prefix + 'Ingredient').onchange = () => {
+    const value = $(prefix + 'Ingredient').value;
+    if (value === '') return;
+    const category = ingredientCategories.find(item => item.value === $(prefix + 'Category').value);
+    const item = category && category.ingredients.find(ingredient => ingredient.id === Number(value));
+    if (item) ingredientPickers[mine].add(item, false);  // re-renders the lists (✓) and resets this one
+  };
+  ingredientPickers[mine].onChange = renderCategoryIngredients;
+});
 async function loadIngredientCategories() {
   try {
     const result = await api('/api/ingredient-categories');
     ingredientCategories = result.categories || [];
-    ingredientCategories.forEach(category => {
-      const option = document.createElement('option');
-      option.value = category.value;
-      option.textContent = category.label;
-      $('categorySelect').append(option);
+    browsers.forEach(([prefix]) => {
+      ingredientCategories.forEach(category => {
+        const option = document.createElement('option');
+        option.value = category.value;
+        option.textContent = category.label;
+        $(prefix + 'Category').append(option);
+      });
+      $(prefix + 'Browse').hidden = !ingredientCategories.length;
     });
-    $('categoryBrowse').hidden = !ingredientCategories.length;
   } catch (_) {
-    $('categoryBrowse').hidden = true;
+    browsers.forEach(([prefix]) => { $(prefix + 'Browse').hidden = true; });
   }
 }
 
