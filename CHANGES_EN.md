@@ -78,3 +78,10 @@ Date: 2026-11-29  Author: Charlene (UI/UX)
 1. Back up your current files first.
 2. Copy `recommendation_server.py`, `app.js`, `index.html`, and the `images/` folder into the project root (the `dataset` link and `model/` stay the same).
 3. Run `python3 recommendation_server.py` and open http://127.0.0.1:8000.
+
+## Update 2026-12-04 (frontend only)
+- Site renamed **Dishcovery**, with a small logo (images/logo.png).
+- Removed the "what's in your kitchen" list and "Only recipes I can make right now". The page now sends `pantry_ids: []` and `complete: false`; the backend already accepts this, so **no backend or model change**.
+- Must include / Avoid (both optional): type an ingredient, or pick a category then an ingredient.
+- Cards show the ingredient count and a preview; the recipe page copies the full ingredient list; sort option "Fewest ingredients".
+- Recipe steps are shown with each sentence capitalized (display only; the data is unchanged).

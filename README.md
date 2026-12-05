@@ -1,7 +1,7 @@
 # Dishcovery (formerly Pantry Pal)
 
 A recipe recommender for BUS AN 517 (Final Project / Demo Day).
-Users rate a few dishes, tell us what's in their kitchen, and a matrix factorization model recommends recipes.
+Users rate a few dishes, tell us what they're craving (optional must-include and avoid ingredients, cuisine, meal, time), and a matrix factorization model recommends recipes.
 
 ## Files
 - `recommendation_server.py` – local Python server that loads the trained model and serves the API
@@ -17,5 +17,5 @@ python3 recommendation_server.py
 
 Open http://127.0.0.1:8000
 
-## Latest update (2026-11-29)
+## Latest update (2026-12-04)
 See `CHANGES_EN.md` (English) or `改動清單_CHANGES.md` (Chinese) for the full change list.
